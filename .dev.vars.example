@@ -1,0 +1,10 @@
+# Copy to .dev.vars for local `wrangler dev`. Never commit .dev.vars.
+# These names are placeholders. Put real values only in the gitignored file or `wrangler secret put`.
+TIS_READ_KEY=
+TIS_TRADE_KEY=
+KIWOOM_APPKEY=
+KIWOOM_SECRETKEY=
+KIWOOM_ACCOUNT_NO=
+LIVE_TRADING_CONFIRM=false
+# Optional. Public Data Portal key for the KRX daily-price source. Leave empty to use Yahoo.
+KRX_API_KEY=

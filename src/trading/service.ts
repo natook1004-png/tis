@@ -1,0 +1,173 @@
+import { flag, positiveNumber, symbolList, type RuntimeEnv } from "../env.js";
+import { executionState } from "./mode.js";
+import { marketOfSymbol, sessionStatus, type Market } from "./hours.js";
+import { assessOrder, type RiskLimits } from "./risk.js";
+import { clearHalt, readCounter, readHalt, readIdempotency, withLock, writeAudit, writeCounter, writeHalt, writeIdempotency } from "./store.js";
+import { BrokerRejected, BrokerUncertain, type Broker, type OrderSide, type OrderType } from "./types.js";
+
+export type OrderRequest = {
+  market?: Market;
+  symbol: string;
+  side: OrderSide;
+  quantity: number;
+  orderType: OrderType;
+  price: number | null;
+  exchange?: string;
+  idempotencyKey?: string;
+  allowClosedMarket?: boolean;
+  strategy?: string;
+};
+
+export function riskLimits(env: RuntimeEnv): RiskLimits {
+  return {
+    maxOrderKrw: positiveNumber(env.RISK_MAX_ORDER_KRW, 1_000_000),
+    maxOrderUsd: positiveNumber(env.RISK_MAX_ORDER_USD, 1_000),
+    maxDailyBuyKrw: positiveNumber(env.RISK_MAX_DAILY_BUY_KRW, 3_000_000),
+    maxDailyBuyUsd: positiveNumber(env.RISK_MAX_DAILY_BUY_USD, 3_000),
+    maxPositionPct: positiveNumber(env.RISK_MAX_POSITION_PCT, 10),
+    maxDailyLossKrw: positiveNumber(env.RISK_MAX_DAILY_LOSS_KRW, 500_000),
+    maxDailyLossUsd: positiveNumber(env.RISK_MAX_DAILY_LOSS_USD, 500),
+    maxOrdersPerDay: positiveNumber(env.RISK_MAX_ORDERS_PER_DAY, 5),
+    allowlist: symbolList(env.TICKER_ALLOWLIST),
+  };
+}
+
+export async function submitOrder(env: RuntimeEnv, broker: Broker, request: OrderRequest, now = new Date()) {
+  const halt = await readHalt(env);
+  const execution = executionState(env, halt);
+  const market = request.market ?? marketOfSymbol(request.symbol);
+  const session = sessionStatus(market, now);
+  const currency = market === "KR" ? "KRW" : "USD";
+  const base = { ...execution, market, session, symbol: request.symbol, side: request.side, orderPlaced: false as boolean };
+  if (!execution.tradeExecution) {
+    await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [execution.blockReason ?? "BLOCKED"], null, null, currency));
+    return { ...base, status: "blocked", reasons: [execution.blockReason ?? "BLOCKED"] };
+  }
+  if (!session.open && !request.allowClosedMarket) {
+    await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [session.reason], null, null, currency));
+    return { ...base, status: "blocked", reasons: [session.reason] };
+  }
+  if (session.quality === "UNMEASURED" && !request.allowClosedMarket) {
+    await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [session.reason], null, null, currency));
+    return { ...base, status: "blocked", reasons: [session.reason] };
+  }
+  if (!env.KIWOOM_APPKEY || !env.KIWOOM_SECRETKEY || !env.KIWOOM_ACCOUNT_NO) {
+    return { ...base, status: "blocked", reasons: ["BROKER_SECRETS_MISSING"] };
+  }
+  const idempotencyKey = request.idempotencyKey ?? `manual:${crypto.randomUUID()}`;
+  return withLock(env, "orders", async () => {
+    const existing = await readIdempotency(env, idempotencyKey);
+    if (existing) {
+      return { ...base, status: "duplicate", reasons: [`IDEMPOTENT_${existing.status.toUpperCase()}`], orderId: existing.orderId };
+    }
+    const [balance, pnl] = await Promise.all([broker.getBalance(market), broker.getDailyPnl(market)]);
+    const position = balance.positions.find((item) => item.symbol === request.symbol);
+    const decision = assessOrder({
+      symbol: request.symbol,
+      side: request.side,
+      quantity: request.quantity,
+      price: request.price,
+      currency,
+      limits: riskLimits(env),
+      dailyBuy: await readCounter(env, counterKey(session.sessionDate, currency, "buy")),
+      ordersToday: await readCounter(env, counterKey(session.sessionDate, currency, "orders")),
+      portfolioValue: balance.portfolioValue,
+      positionValue: position ? position.marketValue : balance.quality === "MEASURED" ? 0 : null,
+      portfolioQuality: balance.quality,
+      realizedPnl: pnl.realizedPnl,
+      pnlQuality: pnl.quality,
+    });
+    if (decision.halt) await writeHalt(env, "DAILY_LOSS_HALT");
+    if (!decision.allowed) {
+      await writeIdempotency(env, idempotencyKey, { status: "rejected", orderId: null, at: new Date().toISOString() });
+      await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "rejected", decision.reasons, decision.notional, null, currency));
+      return { ...base, status: "rejected", reasons: decision.reasons, notional: decision.notional, halted: decision.halt || execution.halted };
+    }
+    await writeIdempotency(env, idempotencyKey, { status: "pending", orderId: null, at: new Date().toISOString() });
+    const buyKey = counterKey(session.sessionDate, currency, "buy");
+    const orderKey = counterKey(session.sessionDate, currency, "orders");
+    const previousBuy = await readCounter(env, buyKey);
+    const previousOrders = await readCounter(env, orderKey);
+    if (request.side === "buy" && decision.notional !== null) await writeCounter(env, buyKey, previousBuy + decision.notional);
+    await writeCounter(env, orderKey, previousOrders + 1);
+    try {
+      const placed = await broker.placeOrder({
+        market,
+        symbol: request.symbol,
+        side: request.side,
+        quantity: request.quantity,
+        orderType: request.orderType,
+        price: request.price,
+        exchange: request.exchange ?? (market === "KR" ? "KRX" : env.STRATEGY_US_EXCHANGE || "NASDAQ"),
+      });
+      await writeIdempotency(env, idempotencyKey, { status: "sent", orderId: placed.orderId, at: new Date().toISOString() });
+      await writeAudit(env, auditFrom(request, execution.tradingMode, true, "sent", [], decision.notional, placed.orderId, currency));
+      return { ...base, status: "sent", reasons: [], orderId: placed.orderId, notional: decision.notional, orderPlaced: true, tradeExecution: true };
+    } catch (error) {
+      if (error instanceof BrokerRejected) {
+        if (request.side === "buy" && decision.notional !== null) await writeCounter(env, buyKey, previousBuy);
+        await writeCounter(env, orderKey, previousOrders);
+        await writeIdempotency(env, idempotencyKey, { status: "rejected", orderId: null, at: new Date().toISOString() });
+        await writeAudit(env, auditFrom(request, execution.tradingMode, true, "rejected", [error.message], decision.notional, null, currency));
+        return { ...base, status: "rejected", reasons: [error.message], notional: decision.notional };
+      }
+      const message = error instanceof BrokerUncertain ? error.message : "ORDER_UNCERTAIN";
+      await writeIdempotency(env, idempotencyKey, { status: "uncertain", orderId: null, at: new Date().toISOString() });
+      await writeAudit(env, auditFrom(request, execution.tradingMode, true, "uncertain", [message], decision.notional, null, currency));
+      return { ...base, status: "uncertain", reasons: [message], notional: decision.notional };
+    }
+  });
+}
+
+export async function setKillSwitch(env: RuntimeEnv, halted: boolean, reason: string) {
+  if (halted) await writeHalt(env, reason || "MANUAL_HALT");
+  else await clearHalt(env);
+  const state = executionState(env, await readHalt(env));
+  await writeAudit(env, {
+    kind: halted ? "halt" : "resume",
+    symbol: null,
+    side: null,
+    quantity: null,
+    notional: null,
+    currency: null,
+    decision: halted ? "halted" : "resumed",
+    reasons: [reason],
+    orderId: null,
+    tradingMode: state.tradingMode,
+    tradeExecution: state.tradeExecution,
+  });
+  return state;
+}
+
+function counterKey(sessionDate: string, currency: string, name: string): string {
+  return `risk:${sessionDate}:${currency}:${name}`;
+}
+
+function auditFrom(
+  request: OrderRequest,
+  tradingMode: string,
+  tradeExecution: boolean,
+  decision: string,
+  reasons: string[],
+  notional: number | null,
+  orderId: string | null,
+  currency: string,
+) {
+  return {
+    kind: request.strategy ?? "manual",
+    symbol: request.symbol,
+    side: request.side,
+    quantity: request.quantity,
+    notional,
+    currency,
+    decision,
+    reasons,
+    orderId,
+    tradingMode,
+    tradeExecution,
+  };
+}
+
+export function strategyMasterEnabled(env: RuntimeEnv): boolean {
+  return flag(env.STRATEGY_ENABLED);
+}

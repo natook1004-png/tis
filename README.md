@@ -1,1 +1,215 @@
-# tis
+# TIS
+
+Younghak AI와 분리된 투자 분석·주문 Worker입니다. 분석 API는 읽기 키로 열고, 주문 API는 그와 다른 거래 키로만 엽니다. 자동매매는 기본적으로 꺼져 있습니다.
+
+Younghak AI 저장소의 병합된 TIS5 런타임(`cloudflare/tis5-analysis-runtime.js`, `tis3-decision-engine.js`, 스펙, `tests/policy/tis5-analysis-runtime.test.mjs`, PR #263)은 이 환경에서 읽을 수 없었습니다. 점수, 알파 진입, 256 반전, 기초자산 노출은 함께 전달된 레거시 ETF 모듈과 이슈에 적힌 256 규칙을 기준으로 다시 구현했습니다. 상대강도·수급은 확인 조건을 막지 않고, 값이 없으면 `null`로 남깁니다. 레버리지 괴리 지표와 키움 주문 계층은 이 저장소에서 새로 작성했습니다.
+
+## 구조
+
+```text
+src/analysis     점수, 알파, 256, 노출, 급등 스크린, 레버리지 괴리
+src/conditions   AND/OR/비교/지표 DSL. eval, new Function, vm 없음
+src/indicators   trading-signals SMA/EMA/RSI
+src/market       MarketDataSource. 기본 Yahoo, 선택 KRX
+src/trading      모드, 위험 한도, 킬 스위치, 멱등, 키움 REST
+```
+
+시세는 `MarketDataSource` 뒤에 있습니다. 기본 소스는 `yahoo-finance2`이고, 쿠키는 KV(`yahoo:cookies`)에 저장합니다. 6자리 국내 코드는 `KRX_API_KEY`가 있을 때만 공공데이터포털 일별시세를 쓰고, 없으면 `.KS`/`.KQ`가 붙은 심볼로 Yahoo를 씁니다. 한 요청의 스캔은 20종목, 크론은 10종목으로 제한합니다. 전체 유니버스는 미리 계산해 KV 요약에 두는 방식을 전제로 합니다.
+
+`TRADING_MODE`는 `off`(기본) | `paper` | `live`입니다.
+
+| 모드 | 주문 | 호스트 |
+| --- | --- | --- |
+| `off` | 없음. `tradeExecution`은 false | 호출하지 않음 |
+| `paper` | 모의투자 | `https://mockapi.kiwoom.com` |
+| `live` | `TRADING_MODE=live`이고 시크릿 `LIVE_TRADING_CONFIRM`이 정확히 `true`일 때만 | `https://api.kiwoom.com` |
+
+응답의 `tradeExecution`은 그 요청이 주문을 낼 수 있는 상태인지를 나타냅니다. 분석 응답의 `orderPlaced`는 항상 false입니다. 주문이 나갔을 때만 주문 응답의 `orderPlaced`가 true입니다.
+
+분석에서 측정할 수 없는 값은 `0`으로 바꾸지 않습니다. `UNMEASURED` 또는 `PARTIAL`이고 해당 숫자는 `null`입니다.
+
+## 엔드포인트
+
+공개:
+
+```bash
+curl https://<worker>/health
+```
+
+분석은 `Authorization: Bearer <TIS_READ_KEY>` 또는 거래 키입니다. 거래 경로는 거래 키만 받습니다. 읽기 키로 주문을 내면 `403 READ_KEY_CANNOT_TRADE`입니다. 두 키가 같으면 전 API가 `503 KEYS_MUST_DIFFER`입니다.
+
+```bash
+curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/tis5/rules
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" \
+  -H "content-type: application/json" \
+  -d '{"symbol":"NVDA","splitAdjusted":true,"comprehensiveV4":80,"upsideV2":70,"upsidePct":12,"momentum":60,"technical":55,"macro":50,"bars":[]}' \
+  https://<worker>/api/tis5/evaluate
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" \
+  -H "content-type: application/json" \
+  -d '{"expectedHoldings":1,"holdings":[{"ticker":"NVDL","marketValueKrw":1000000,"leverageFactor":2}]}' \
+  https://<worker>/api/tis5/portfolio/exposure
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" \
+  -H "content-type: application/json" \
+  -d '{"symbols":["NVDA"],"splitAdjusted":true,"barsBySymbol":{"NVDA":[]}}' \
+  https://<worker>/api/scan/256
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" \
+  -H "content-type: application/json" \
+  -d '{"splitAdjusted":true,"bars":[]}' \
+  https://<worker>/api/scan/256/backtest
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" \
+  "https://<worker>/api/summary?symbol=NVDA"
+```
+
+`GET /api/summary`는 KV에 이미 있는 요약만 읽습니다. 시세를 다시 받지 않고 주문도 내지 않습니다. Younghak AI는 이 경로와 규칙 조회만 호출하면 됩니다. 캐시가 없으면 `quality`는 `UNMEASURED`이고 점수는 `null`입니다.
+
+레버리지 ETF 괴리:
+
+```bash
+curl -H "Authorization: Bearer $TIS_READ_KEY" \
+  -H "content-type: application/json" \
+  -d '{"symbol":"NVDL","etfBars":[...],"underlyingBars":[...]}' \
+  https://<worker>/api/analysis/leveraged-divergence
+```
+
+일간 괴리(%)는 `ETF 수익률 - 레버리지배수 × 기초자산 수익률`입니다. 직전 20거래일 괴리의 표본표준편차로 z-score를 냅니다. 편차가 0이거나 창이 비면 z-score는 `null`입니다. `|z|`가 임계값(기본 2) 이상이면 `ABNORMAL_GAP`이고, 같은 날 기초자산이 3% 이상 하락하거나 지수 낙폭이 3% 이상이면 `ABNORMAL_GAP_DURING_DROP`입니다. 결과의 `feedsAutoTrading`은 항상 false입니다. 요약 캐시에도 같은 요약이 들어갑니다.
+
+배수는 호출자가 `leverageFactor`로 주면 `MEASURED`입니다. 주지 않으면 아래 공개 일간 목표만 연구용 기본값으로 쓰고 품질은 `PARTIAL`입니다. 표에 없는 종목은 괴리를 계산하지 않습니다.
+
+| 종목 | 배수 | 종목 | 배수 |
+| --- | --- | --- | --- |
+| NVDL, TSLL, AMDL, MSTX | 2 | TQQQ, SPXL, SOXL, UDOW, URTY, TECL, KORU, CURE | 3 |
+| JNUG | 2 | 그 외 페어 | 없음 |
+
+이 배수는 발행사 약관을 다시 대조한 값이 아닙니다. 실제 주문 전에 약관으로 확인해야 합니다. `SOXL`처럼 맵의 기초자산이 지수 대용인 경우 괴리에는 그 대용 종목과의 차이가 섞입니다.
+
+주문은 `Authorization: Bearer <TIS_TRADE_KEY>`입니다.
+
+```bash
+curl -H "Authorization: Bearer $TIS_TRADE_KEY" \
+  -H "content-type: application/json" \
+  -d '{"symbol":"NVDA","side":"buy","quantity":1,"orderType":"limit","price":100,"idempotencyKey":"manual-1"}' \
+  https://<worker>/api/trade/orders
+
+curl -H "Authorization: Bearer $TIS_TRADE_KEY" \
+  -H "content-type: application/json" \
+  -d '{"market":"US","symbol":"NVDA","orderId":"000000047","exchange":"NASDAQ"}' \
+  https://<worker>/api/trade/orders/cancel
+
+curl -H "Authorization: Bearer $TIS_TRADE_KEY" \
+  "https://<worker>/api/trade/balance?market=US"
+
+curl -H "Authorization: Bearer $TIS_TRADE_KEY" \
+  "https://<worker>/api/trade/fills?market=KR&symbol=005930"
+
+curl -H "Authorization: Bearer $TIS_TRADE_KEY" \
+  -H "content-type: application/json" \
+  -d '{"reason":"manual"}' \
+  https://<worker>/api/trade/halt
+
+curl -X POST -H "Authorization: Bearer $TIS_TRADE_KEY" \
+  https://<worker>/api/trade/resume
+```
+
+국내 매수/매도는 `kt10000`/`kt10001`, 취소는 `kt10003` (`POST /api/dostk/ordr`)입니다. 미국 매수/매도/취소는 `ust20000`/`ust20001`/`ust20003` (`POST /api/us/ordr`)입니다. 잔고는 국내 `kt00018`, 미국 `ust21070`입니다. 당일 실현손익은 국내 `ka10074`, 미국 `ust21630`입니다. 체결은 국내 `ka10076`, 미국 `ust21510`입니다. 토큰은 `POST /oauth2/token`(`grant_type=client_credentials`, `appkey`, `secretkey`)입니다.
+
+## 자동매매
+
+평일 15분마다 크론이 돕니다. 장중이 아니면 주문을 내지 않습니다. 한국 정규장은 09:00–15:30 KST, 미국 정규장은 09:30–16:00 ET입니다. 휴장 달력은 2026–2027만 들어 있습니다. 그 밖 연도는 휴장을 측정할 수 없으므로 자동 주문을 멈춥니다.
+
+자동 주문이 나가려면 다음이 모두 필요합니다.
+
+- `STRATEGY_ENABLED=true`
+- `TRADING_MODE`가 `paper` 또는 확인된 `live`
+- `TRADING_HALT`가 아니고 KV 킬 스위치도 꺼져 있음
+- `TICKER_ALLOWLIST`에 종목이 있음
+- `STRATEGY_SYMBOLS`에 종목이 있음
+- 신호 스위치: `STRATEGY_256`(확인된 256 반전, 매수), `STRATEGY_ALPHA`(강한 진입 또는 진입 후보, 매수), `STRATEGY_DIVERGENCE`와 `STRATEGY_DIVERGENCE_SIDE=buy|sell`
+
+레버리지 괴리는 기본값이 꺼져 있습니다. `STRATEGY_DIVERGENCE=true`만으로는 부족하고, 방향 시크릿이 아니라 var인 `STRATEGY_DIVERGENCE_SIDE`가 `buy` 또는 `sell`이어야 합니다. 256 매수와 괴리 매도가 같은 날 겹치면 `SIDE_CONFLICT`로 주문을 내지 않습니다. 같은 시장 날짜·종목·방향은 `auto:<세션일>:<종목>:<방향>` 키로 한 번만 접수합니다. 응답이 불확실하면 그 키를 다시 쓰지 않습니다. 체결 조회로 확인해야 합니다.
+
+위험 한도는 서버에서 거절합니다. 가격이 없어 명목을 계산할 수 없으면 거절합니다. 매수인데 잔고나 당일 실현손익을 측정하지 못하면 거절합니다. 측정된 당일 실현손실이 한도를 넘으면 KV에 정지를 기록합니다. 이 손실은 실현손익이며 평가손실 전체가 아닙니다.
+
+기본 한도:
+
+| 항목 | 값 |
+| --- | --- |
+| 주문 1건 | 100만 KRW 또는 1,000 USD |
+| 하루 매수 합 | 300만 KRW 또는 3,000 USD |
+| 종목 비중 | 10% |
+| 하루 실현손실 | 50만 KRW 또는 500 USD |
+| 하루 주문 수 | 5 |
+| 허용 종목 | 비어 있으면 전부 거절 |
+
+## 킬 스위치
+
+`POST /api/trade/halt`는 거래 키가 필요합니다. KV `trading:halt`를 켜고 새 주문을 막습니다. `TRADING_MODE`를 바꾸지 않습니다. `POST /api/trade/resume`은 KV 정지만 해제합니다. var `TRADING_HALT=true`는 코드 설정이라, 해제하려면 그 값을 `false`로 바꾸고 다시 배포해야 합니다. 둘 중 하나라도 켜져 있으면 `tradeExecution`은 false입니다.
+
+## 소유자가 만들 자원
+
+유료 플랜, DNS 변경, 데이터 삭제는 하지 않았습니다. KV id `0000…0000`과 R2 버킷 이름 `tis-archive`는 자리표시자입니다. 첫 `wrangler deploy` 전에 아래를 만들어야 배포가 통과합니다.
+
+```bash
+npx wrangler kv namespace create TIS_CACHE
+npx wrangler r2 bucket create tis-archive
+```
+
+`wrangler.jsonc`의 `kv_namespaces[0].id`를 명령이 출력한 id로 바꿉니다. 버킷을 비우거나 지우는 명령은 없습니다.
+
+시크릿은 값 없이 이름만 넣습니다. `secrets.required`에 있으므로 여섯 개가 모두 Worker에 있어야 배포됩니다. `KRX_API_KEY`는 선택이라 목록에 없습니다.
+
+```bash
+npx wrangler secret put TIS_READ_KEY
+npx wrangler secret put TIS_TRADE_KEY
+npx wrangler secret put KIWOOM_APPKEY
+npx wrangler secret put KIWOOM_SECRETKEY
+npx wrangler secret put KIWOOM_ACCOUNT_NO
+npx wrangler secret put LIVE_TRADING_CONFIRM
+```
+
+`LIVE_TRADING_CONFIRM`은 실전 전까지 `false`로 둡니다. 실전으로 바꿀 때만 그 시크릿을 `true`로 바꾸고, `TRADING_MODE`를 `live`로 바꾼 뒤 배포합니다. 모의투자와 실전 앱 키는 다릅니다. 이 Worker는 키 한 쌍만 저장하므로, paper로 둘 때는 모의 키를, live로 둘 때는 실전 키를 넣습니다.
+
+GitHub 배포 워크플로는 `main` push에서만 동작합니다. 저장소 시크릿 `CLOUDFLARE_API_TOKEN`과 `CLOUDFLARE_ACCOUNT_ID`가 없으면 배포 잡을 건너뜁니다. 이 둘은 Cloudflare API용이고 Worker의 읽기 키나 키움 키가 아닙니다. 토큰 권한은 해당 계정의 Workers 스크립트 배포로 한정하면 됩니다.
+
+로컬 값은 `.dev.vars.example`을 `.dev.vars`로 복사해 채웁니다. `.dev.vars`는 git에 올리지 않습니다.
+
+키움 토큰은 발급 IP와 호출 IP가 같아야 합니다. Workers의 출구 IP는 고정되어 있지 않아서 `8010`이 날 수 있습니다. 그 경우 주문을 재시도하지 않습니다. 모의 주문으로 먼저 확인하고, 같은 오류가 반복되면 Worker 출구에서는 접수가 불안정하다는 뜻입니다.
+
+계좌번호는 키움 주문 본문에 넣지 않습니다. 앱에 연결된 계좌로 접수됩니다. 감사 로그에는 끝 두 자리만 남기고 앱 키, 시크릿, 토큰은 남기지 않습니다. KV 잠금은 단일 지역에서는 순서에 도움이 되지만 강한 원자 연산이 아닙니다. 멱등 키가 중복 접수를 막는 본 장치입니다.
+
+## 개발
+
+```bash
+npm ci
+npm test
+npm run typecheck
+```
+
+CI는 pull request와 `main`에서 타입체크와 테스트를 돌립니다. 테스트의 브로커는 가짜이며 키움에 접속하지 않습니다.
+
+## 라이선스
+
+이 저장소의 소스 라이선스는 아직 정하지 않았습니다. 의존성:
+
+| 패키지 | 라이선스 | 역할 |
+| --- | --- | --- |
+| trading-signals | MIT | SMA, EMA, RSI |
+| yahoo-finance2 | MIT | 비공식 Yahoo 일봉. 서비스 약관은 별도 |
+| tough-cookie | BSD-3-Clause | Yahoo 쿠키 저장 |
+| wrangler / workers 타입 | Apache-2.0 또는 패키지 고지 | 개발·배포 |
+
+PineTS, piner, OpenPineScript 같은 AGPL/GPL 조건식 엔진은 넣지 않았습니다. 키움 조건검색식은 영웅문 밖에서 실행할 수 없어, 여기서는 일봉으로 다시 계산합니다.
+
+공공데이터포털 주식시세(금융위원회, `getStockPriceInfo_V2`)는 공공누리 4유형으로 안내되어 있습니다. 출처 표시, 비영리, 변경 금지, 재배포 금지가 걸릴 수 있으므로 기본 시세는 Yahoo이고 KRX는 키를 넣은 경우에만 씁니다. 그 응답을 Younghak AI나 외부에 다시 배포하지 않는 편이 안전합니다. 상업적 이용은 한국거래소 데이터 정책을 확인해야 합니다.
+
+## 256 규칙
+
+관찰: `112일선 < 224일선 < 448일선`, 최근 20거래일 고가-저가 범위가 종가 대비 25% 이하, 112일선이 20거래일 전보다 1%를 초과해 하락하지 않음.
+
+확인: 전일 종가가 전일 112일선 이하이고 당일 종가가 당일 112일선 이상이며, 거래량이 직전 20거래일 평균의 1.2배 이상.
+
+범위 25%는 레거시 구현의 변동 폭입니다. 연율 표준편차가 아닙니다. 별도 지표 `realizedVol20Pct`는 참고용이며 규칙을 통과시키는 데 쓰지 않습니다.

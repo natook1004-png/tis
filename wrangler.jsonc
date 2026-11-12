@@ -1,0 +1,70 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tis",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  // Weekday UTC tick. The handler itself checks KR and US sessions and does nothing when both are closed.
+  "triggers": {
+    "crons": ["*/15 * * * 1-5"]
+  },
+  "vars": {
+    "TRADING_MODE": "off",
+    "TRADING_HALT": "false",
+    "STRATEGY_ENABLED": "false",
+    "STRATEGY_256": "false",
+    "STRATEGY_ALPHA": "false",
+    "STRATEGY_DIVERGENCE": "false",
+    "STRATEGY_DIVERGENCE_SIDE": "",
+    "STRATEGY_SYMBOLS": "",
+    "STRATEGY_ORDER_QTY": "1",
+    "STRATEGY_ORDER_TYPE": "limit",
+    "STRATEGY_US_EXCHANGE": "NASDAQ",
+    "TICKER_ALLOWLIST": "",
+    "RISK_MAX_ORDER_KRW": "1000000",
+    "RISK_MAX_ORDER_USD": "1000",
+    "RISK_MAX_DAILY_BUY_KRW": "3000000",
+    "RISK_MAX_DAILY_BUY_USD": "3000",
+    "RISK_MAX_POSITION_PCT": "10",
+    "RISK_MAX_DAILY_LOSS_KRW": "500000",
+    "RISK_MAX_DAILY_LOSS_USD": "500",
+    "RISK_MAX_ORDERS_PER_DAY": "5"
+  },
+  // Replace the id after `npx wrangler kv namespace create TIS_CACHE`.
+  // The zero id is a placeholder so this file does not point at a real namespace.
+  "kv_namespaces": [
+    {
+      "binding": "TIS_CACHE",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  // Create the bucket before the first deploy: `npx wrangler r2 bucket create tis-archive`
+  "r2_buckets": [
+    {
+      "binding": "TIS_ARCHIVE",
+      "bucket_name": "tis-archive"
+    }
+  ],
+  "secrets": {
+    "required": [
+      "TIS_READ_KEY",
+      "TIS_TRADE_KEY",
+      "KIWOOM_APPKEY",
+      "KIWOOM_SECRETKEY",
+      "KIWOOM_ACCOUNT_NO",
+      "LIVE_TRADING_CONFIRM"
+    ]
+  }
+}
