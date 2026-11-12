@@ -1,0 +1,265 @@
+import { calculateAlphaEntry } from "./analysis/alpha.js";
+import { normalizeBars, type Bar } from "./analysis/bars.js";
+import { analyzeLeveragedDivergence, divergenceSummary } from "./analysis/divergence.js";
+import { aggregateUnderlyingExposure, type HoldingInput } from "./analysis/exposure.js";
+import { calculateLegacyTisScore } from "./analysis/legacy-score.js";
+import { rulesDocument } from "./analysis/rules.js";
+import { backtest256Reversal, scan256Reversal } from "./analysis/reversal.js";
+import { indicatorsFromBars, scoreSurge, screenConditions } from "./analysis/surge.js";
+import { authorize, HttpError } from "./auth.js";
+import { runtimeEnv, type RuntimeEnv } from "./env.js";
+import { asRecord, errorResponse, json, readJson, withExecution } from "./http.js";
+import { logError } from "./log.js";
+import { loadDailyBars } from "./market/router.js";
+import { createKiwoomBroker } from "./trading/kiwoom.js";
+import { marketOfSymbol } from "./trading/hours.js";
+import { divergenceAutoTradeEnabled, executionState } from "./trading/mode.js";
+import { listAudit, readHalt } from "./trading/store.js";
+import { runAutoTrade } from "./trading/strategy.js";
+import { setKillSwitch, submitOrder, type OrderRequest } from "./trading/service.js";
+import type { Broker, OrderSide, OrderType } from "./trading/types.js";
+
+const SCAN_CAP = 20;
+
+export async function handleRequest(request: Request, rawEnv: Env, deps: { broker?: Broker; now?: Date } = {}): Promise<Response> {
+  const env = runtimeEnv(rawEnv);
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/$/, "") || "/";
+  try {
+    const execution = executionState(env, await readHalt(env));
+    if (request.method === "GET" && path === "/health") {
+      return json({ ok: true, service: "tis", ...execution });
+    }
+    if (path.startsWith("/api/trade")) {
+      await authorize(request, rawEnv, "trade");
+      return await tradeRoute(request, env, path, execution, deps);
+    }
+    if (path.startsWith("/api/")) await authorize(request, rawEnv, "read");
+    if (request.method === "GET" && path === "/api/tis5/rules") {
+      return json(withExecution({
+        ...rulesDocument(),
+        strategy: {
+          enabled: env.STRATEGY_ENABLED === "true",
+          reversal256: env.STRATEGY_256 === "true",
+          alpha: env.STRATEGY_ALPHA === "true",
+          divergence: divergenceAutoTradeEnabled(env),
+        },
+      }, execution));
+    }
+    if (request.method === "GET" && path === "/api/summary") return json(await readSummary(env, url, execution));
+    if (request.method === "POST" && path === "/api/tis5/evaluate") return json(withExecution(await evaluate(env, asRecord(await readJson(request))), execution));
+    if (request.method === "POST" && path === "/api/tis5/portfolio/exposure") {
+      const body = asRecord(await readJson(request));
+      const holdings = Array.isArray(body.holdings) ? (body.holdings as HoldingInput[]) : [];
+      const expected = typeof body.expectedHoldings === "number" ? body.expectedHoldings : undefined;
+      return json(withExecution(aggregateUnderlyingExposure(holdings, expected === undefined ? {} : { expectedHoldings: expected }), execution));
+    }
+    if (request.method === "POST" && path === "/api/scan/256") return json(withExecution(await scan256(env, asRecord(await readJson(request))), execution));
+    if (request.method === "POST" && path === "/api/scan/256/backtest") {
+      const body = asRecord(await readJson(request));
+      const normalized = normalizeBars(body.bars ?? []);
+      if (normalized.error) return json(withExecution({ ready: false, quality: "UNMEASURED", missing: [normalized.error] }, execution));
+      return json(withExecution(backtest256Reversal(normalized.bars.slice(0, 800), { splitAdjusted: body.splitAdjusted === true }), execution));
+    }
+    if (request.method === "POST" && path === "/api/analysis/leveraged-divergence") {
+      return json(withExecution(await divergenceRoute(env, asRecord(await readJson(request))), execution));
+    }
+    return json({ error: "NOT_FOUND", ...execution }, 404);
+  } catch (error) {
+    if (!(error instanceof HttpError)) logError({ message: "request failed", error: error instanceof Error ? error.message : "error", path });
+    return errorResponse(error);
+  }
+}
+
+async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execution: ReturnType<typeof executionState>, deps: { broker?: Broker; now?: Date }): Promise<Response> {
+  const broker = deps.broker ?? armedBroker(env, execution);
+  const now = deps.now ?? new Date();
+  if (request.method === "GET" && path === "/api/trade/status") return json(execution);
+  if (request.method === "GET" && path === "/api/trade/audit") {
+    const limit = Number(new URL(request.url).searchParams.get("limit") ?? "50");
+    return json({ records: await listAudit(env, Number.isFinite(limit) ? Math.min(limit, 100) : 50), ...execution });
+  }
+  if (request.method === "GET" && path === "/api/trade/balance") {
+    const market = new URL(request.url).searchParams.get("market") === "KR" ? "KR" : "US";
+    if (!execution.tradeExecution || !broker) return json({ ...execution, quality: "UNMEASURED", missing: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
+    return json({ ...(await broker.getBalance(market)), ...execution });
+  }
+  if (request.method === "GET" && path === "/api/trade/fills") {
+    const params = new URL(request.url).searchParams;
+    const market = params.get("market") === "KR" ? "KR" : "US";
+    if (!execution.tradeExecution || !broker) return json({ ...execution, quality: "UNMEASURED", missing: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
+    return json({ ...(await broker.getFills(market, params.get("symbol") ?? undefined)), ...execution });
+  }
+  if (request.method === "POST" && path === "/api/trade/halt") {
+    const body = asRecord(await readJson(request));
+    return json(await setKillSwitch(env, true, String(body.reason ?? "MANUAL_HALT")));
+  }
+  if (request.method === "POST" && path === "/api/trade/resume") return json(await setKillSwitch(env, false, "MANUAL_RESUME"));
+  if (request.method === "POST" && path === "/api/trade/orders") {
+    if (!broker) return json({ ...execution, status: "blocked", reasons: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
+    const body = asRecord(await readJson(request));
+    return json(await submitOrder(env, broker, orderFromBody(body), now));
+  }
+  if (request.method === "POST" && path === "/api/trade/orders/cancel") {
+    if (!execution.tradeExecution || !broker) return json({ ...execution, status: "blocked" }, 409);
+    const body = asRecord(await readJson(request));
+    const symbol = String(body.symbol ?? "").toUpperCase();
+    const market = body.market === "KR" || body.market === "US" ? body.market : marketOfSymbol(symbol);
+    const result = await broker.cancelOrder({
+      market,
+      symbol,
+      orderId: String(body.orderId ?? ""),
+      quantity: typeof body.quantity === "number" ? body.quantity : null,
+      exchange: String(body.exchange ?? (market === "KR" ? "KRX" : "NASDAQ")),
+    });
+    return json({ ...execution, ...result, orderPlaced: false, cancelRequested: true });
+  }
+  return json({ error: "NOT_FOUND", ...execution }, 404);
+}
+
+export async function handleScheduled(rawEnv: Env, now = new Date()): Promise<void> {
+  const env = runtimeEnv(rawEnv);
+  const execution = executionState(env, await readHalt(env));
+  const broker = armedBroker(env, execution) ?? rejectingBroker();
+  const symbols = env.STRATEGY_SYMBOLS.split(",").map((symbol) => symbol.trim().toUpperCase()).filter(Boolean).slice(0, 10);
+  const barsBySymbol: Record<string, Bar[]> = {};
+  const underlyingBarsBySymbol: Record<string, Bar[]> = {};
+  for (const symbol of symbols) {
+    const loaded = await loadDailyBars(env, symbol, { refresh: true });
+    barsBySymbol[symbol] = loaded.bars;
+  }
+  await runAutoTrade(env, { now, barsBySymbol, underlyingBarsBySymbol, broker });
+}
+
+async function evaluate(env: RuntimeEnv, body: Record<string, unknown>) {
+  const symbol = String(body.symbol ?? body.ticker ?? body.underlyingSymbol ?? "").toUpperCase();
+  let bars = normalizeBars(body.bars ?? []).bars;
+  if (!bars.length && body.refresh === true && symbol) {
+    const loaded = await loadDailyBars(env, symbol, { refresh: true, source: typeof body.source === "string" ? body.source : undefined });
+    bars = loaded.bars;
+    body.splitAdjusted = loaded.splitAdjusted;
+  }
+  const normalized = normalizeBars(bars);
+  const legacy = calculateLegacyTisScore(body);
+  const alpha = calculateAlphaEntry({ ...body, bars: normalized.bars });
+  const reversal = scan256Reversal({ ...body, bars: normalized.bars });
+  const indicators = indicatorsFromBars(normalized.bars);
+  const surge = scoreSurge({
+    ret1: indicators.ret1,
+    ret5: indicators.ret5,
+    ret20: indicators.ret20,
+    volumeRatio: indicators.volumeRatio,
+    rsi14: indicators.rsi14,
+    ma20GapPct: indicators.ma20GapPct,
+    issueScore: typeof body.issueScore === "number" ? body.issueScore : null,
+  });
+  const divergence = body.etfBars || body.underlyingBars
+    ? analyzeLeveragedDivergence({
+        symbol: body.symbol ?? symbol,
+        underlyingSymbol: body.underlyingSymbol,
+        leverageFactor: body.leverageFactor,
+        etfBars: body.etfBars ?? bars,
+        underlyingBars: body.underlyingBars,
+        indexBars: body.indexBars,
+      })
+    : null;
+  const summary = {
+    symbol,
+    generatedAt: new Date().toISOString(),
+    legacyScore: { score: legacy.score, quality: legacy.quality },
+    alpha: { status: alpha.status, score: alpha.score, quality: alpha.quality },
+    reversal256: { signal: reversal.signal, quality: reversal.quality },
+    leveragedDivergence: divergence ? divergenceSummary(divergence) : null,
+    orderPlaced: false as const,
+  };
+  if (symbol) await env.TIS_CACHE.put(`summary:${symbol}`, JSON.stringify(summary));
+  return { symbol, legacy, alpha, reversal256: reversal, surge, screen: screenConditions(indicators), leveragedDivergence: divergence, summary, orderPlaced: false as const };
+}
+
+async function divergenceRoute(env: RuntimeEnv, body: Record<string, unknown>) {
+  const symbol = String(body.symbol ?? "").toUpperCase();
+  let etfBars = body.etfBars;
+  let underlyingBars = body.underlyingBars;
+  if (body.refresh === true && symbol && !Array.isArray(etfBars)) {
+    etfBars = (await loadDailyBars(env, symbol, { refresh: true })).bars;
+    const pairSymbol = typeof body.underlyingSymbol === "string" ? body.underlyingSymbol : undefined;
+    if (pairSymbol && !Array.isArray(underlyingBars)) underlyingBars = (await loadDailyBars(env, pairSymbol, { refresh: true })).bars;
+  }
+  const result = analyzeLeveragedDivergence({ ...body, symbol, etfBars, underlyingBars });
+  if (symbol) {
+    const existing = await env.TIS_CACHE.get(`summary:${symbol}`);
+    const summary = existing ? (JSON.parse(existing) as Record<string, unknown>) : { symbol };
+    summary.leveragedDivergence = divergenceSummary(result);
+    summary.generatedAt = new Date().toISOString();
+    summary.orderPlaced = false;
+    await env.TIS_CACHE.put(`summary:${symbol}`, JSON.stringify(summary));
+  }
+  return { ...result, strategyDivergenceEnabled: divergenceAutoTradeEnabled(env), orderPlaced: false as const };
+}
+
+async function scan256(env: RuntimeEnv, body: Record<string, unknown>) {
+  const symbols = Array.isArray(body.symbols) ? body.symbols.map((symbol) => String(symbol).toUpperCase()).slice(0, SCAN_CAP) : [];
+  if (!symbols.length) return { quality: "UNMEASURED", missing: ["SYMBOLS_REQUIRED"], results: [] };
+  const provided = body.barsBySymbol && typeof body.barsBySymbol === "object" ? (body.barsBySymbol as Record<string, unknown>) : {};
+  const results = [];
+  for (const symbol of symbols) {
+    let bars = normalizeBars(provided[symbol] ?? []).bars;
+    if (!bars.length && body.refresh === true) bars = (await loadDailyBars(env, symbol, { refresh: true })).bars;
+    const reversal = scan256Reversal({ bars, underlyingSymbol: symbol, splitAdjusted: body.splitAdjusted === true });
+    results.push({ symbol, ...reversal });
+  }
+  return { quality: results.every((result) => result.quality === "MEASURED") ? "MEASURED" : "PARTIAL", results, cappedAt: SCAN_CAP };
+}
+
+async function readSummary(env: RuntimeEnv, url: URL, execution: ReturnType<typeof executionState>) {
+  const symbols = (url.searchParams.get("symbols") ?? url.searchParams.get("symbol") ?? "")
+    .split(",")
+    .map((symbol) => symbol.trim().toUpperCase())
+    .filter(Boolean)
+    .slice(0, SCAN_CAP);
+  if (!symbols.length) return { ...execution, quality: "UNMEASURED", missing: ["SYMBOL_REQUIRED"], summaries: [] };
+  const summaries = [];
+  for (const symbol of symbols) {
+    const raw = await env.TIS_CACHE.get(`summary:${symbol}`);
+    if (!raw) {
+      summaries.push({ symbol, quality: "UNMEASURED", missing: ["NO_CACHED_EVALUATION"], leveragedDivergence: null, orderPlaced: false });
+      continue;
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    summaries.push({ ...parsed, ...execution, orderPlaced: false });
+  }
+  return { ...execution, summaries, orderPlaced: false as const };
+}
+
+function orderFromBody(body: Record<string, unknown>): OrderRequest {
+  const symbol = String(body.symbol ?? "").toUpperCase();
+  const side = body.side === "sell" ? "sell" : "buy";
+  const orderType: OrderType = body.orderType === "market" ? "market" : "limit";
+  const quantity = typeof body.quantity === "number" ? body.quantity : Number.NaN;
+  if (!symbol || !Number.isFinite(quantity) || quantity <= 0) throw new HttpError(400, "BAD_ORDER");
+  const sideChecked: OrderSide = side;
+  return {
+    symbol,
+    side: sideChecked,
+    quantity,
+    orderType,
+    price: typeof body.price === "number" ? body.price : null,
+    market: body.market === "KR" || body.market === "US" ? body.market : undefined,
+    exchange: typeof body.exchange === "string" ? body.exchange : undefined,
+    idempotencyKey: typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
+    allowClosedMarket: body.allowClosedMarket === true,
+  };
+}
+
+function armedBroker(env: RuntimeEnv, execution: ReturnType<typeof executionState>): Broker | null {
+  if (execution.tradingMode === "paper" && execution.tradeExecution) return createKiwoomBroker(env, "paper");
+  if (execution.tradingMode === "live" && execution.liveTrading) return createKiwoomBroker(env, "live");
+  return null;
+}
+
+function rejectingBroker(): Broker {
+  const fail = async () => {
+    throw new Error("BROKER_NOT_ARMED");
+  };
+  return { placeOrder: fail, cancelOrder: fail, getBalance: fail, getDailyPnl: fail, getFills: fail };
+}

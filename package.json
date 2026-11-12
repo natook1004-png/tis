@@ -1,0 +1,23 @@
+{
+  "name": "tis",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone TIS analysis and gated Kiwoom trading worker.",
+  "scripts": {
+    "typecheck": "wrangler types && tsc --noEmit",
+    "test": "vitest run",
+    "cf-typegen": "wrangler types"
+  },
+  "dependencies": {
+    "trading-signals": "8.4.0",
+    "yahoo-finance2": "4.0.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261112.1",
+    "@types/node": "^22.19.11",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18",
+    "wrangler": "4.161.0"
+  }
+}
