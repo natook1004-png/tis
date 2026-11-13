@@ -26,10 +26,12 @@ type RuntimeVar = (typeof RUNTIME_VARS)[number];
 /** Vars are strings at runtime even though wrangler snapshots their current literals. */
 export type RuntimeEnv = Omit<Env, RuntimeVar> & { [Key in RuntimeVar]: string } & {
   KRX_API_KEY?: string;
+  TIS_ARCHIVE?: R2Bucket;
 };
 
 interface EnvWithOptionalKrx extends Env {
   KRX_API_KEY?: string;
+  TIS_ARCHIVE?: R2Bucket;
 }
 
 export function runtimeEnv(env: Env): RuntimeEnv {

@@ -22,7 +22,7 @@
   },
   "vars": {
     "TRADING_MODE": "off",
-    "TRADING_HALT": "false",
+    "TRADING_HALT": "true",
     "STRATEGY_ENABLED": "false",
     "STRATEGY_256": "false",
     "STRATEGY_ALPHA": "false",
@@ -42,21 +42,14 @@
     "RISK_MAX_DAILY_LOSS_USD": "500",
     "RISK_MAX_ORDERS_PER_DAY": "5"
   },
-  // Replace the id after `npx wrangler kv namespace create TIS_CACHE`.
-  // The zero id is a placeholder so this file does not point at a real namespace.
+  // Existing namespace "tis-cache".
   "kv_namespaces": [
     {
       "binding": "TIS_CACHE",
-      "id": "00000000000000000000000000000000"
+      "id": "0c361dc8a4cc4a01899578f13f13ade4"
     }
   ],
-  // Create the bucket before the first deploy: `npx wrangler r2 bucket create tis-archive`
-  "r2_buckets": [
-    {
-      "binding": "TIS_ARCHIVE",
-      "bucket_name": "tis-archive"
-    }
-  ],
+  // R2 (TIS_ARCHIVE) is optional. R2 is not enabled on the account; archive writes are skipped when the binding is absent.
   "secrets": {
     "required": [
       "TIS_READ_KEY",
