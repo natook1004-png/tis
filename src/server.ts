@@ -18,6 +18,7 @@ import { listAudit, readHalt } from "./trading/store.js";
 import { runAutoTrade } from "./trading/strategy.js";
 import { setKillSwitch, submitOrder, type OrderRequest } from "./trading/service.js";
 import type { Broker, OrderSide, OrderType } from "./trading/types.js";
+import { dashboardResponse } from "./dashboard.js";
 
 const SCAN_CAP = 20;
 
@@ -27,6 +28,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
   const path = url.pathname.replace(/\/$/, "") || "/";
   try {
     const execution = executionState(env, await readHalt(env));
+    if (request.method === "GET" && (path === "/" || path === "/dashboard")) return dashboardResponse();
     if (request.method === "GET" && path === "/health") {
       return json({ ok: true, service: "tis", ...execution });
     }
