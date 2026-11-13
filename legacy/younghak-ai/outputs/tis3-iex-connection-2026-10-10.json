@@ -1,0 +1,36 @@
+{
+  "receiptVersion": "TIS3_IEX_CONNECTION_V0_1",
+  "observedAt": "2026-10-10T15:47:00+09:00",
+  "route": "ALPACA -> IEX -> TIS3_PRICE_FLOW",
+  "status": "PROVIDER_OBSERVED",
+  "marketState": "MARKET_CLOSED_LAST_SESSION",
+  "symbols": [
+    "SOXL",
+    "TQQQ",
+    "BKSY"
+  ],
+  "evidence": {
+    "SOXL": {
+      "lastTrade": 139.62,
+      "dailyClose": 139.73,
+      "dailyVwap": 140.573303
+    },
+    "TQQQ": {
+      "lastTrade": 81.32,
+      "dailyClose": 81.3,
+      "dailyVwap": 81.028529
+    },
+    "BKSY": {
+      "lastTrade": 20.92,
+      "dailyClose": 20.92,
+      "dailyVwap": 20.783137
+    }
+  },
+  "runtimeDefaultStockFeed": "iex",
+  "limitations": [
+    "IEX is partial US market coverage, not consolidated SIP",
+    "market was closed at observation time"
+  ],
+  "noTrade": true,
+  "tradeExecution": false
+}

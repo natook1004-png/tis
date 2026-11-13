@@ -1,0 +1,44 @@
+{
+  "receiptVersion": "TIS3_INDICATIVE_OPTIONS_CONNECTION_V0_1",
+  "observedAt": "2026-10-10T15:47:00+09:00",
+  "route": "ALPACA -> INDICATIVE_OPTIONS -> TIS3_PRICE_FLOW",
+  "status": "PROVIDER_OBSERVED",
+  "marketState": "MARKET_CLOSED_LAST_SESSION",
+  "testedUnderlying": "SOXL",
+  "returnedContracts": 3484,
+  "sampleEvidence": [
+    {
+      "symbol": "SOXL261030C00110000",
+      "iv": 1.1434,
+      "delta": 0.85,
+      "gamma": 0.0062,
+      "theta": -0.2272,
+      "vega": 0.0763
+    },
+    {
+      "symbol": "SOXL261016C00141000",
+      "iv": 0.9996,
+      "delta": 0.5001,
+      "gamma": 0.0223,
+      "theta": -0.6022,
+      "vega": 0.0715
+    },
+    {
+      "symbol": "SOXL261016P00140000",
+      "iv": 1.0633,
+      "delta": -0.476,
+      "gamma": 0.0209,
+      "theta": -0.6244,
+      "vega": 0.0714
+    }
+  ],
+  "runtimeDefaultOptionFeed": "indicative",
+  "quality": "PARTIAL_OPTIONS_COVERAGE",
+  "limitations": [
+    "Indicative is not OPRA",
+    "IV/Greeks are absent on some contracts",
+    "Observed outside active US session"
+  ],
+  "noTrade": true,
+  "tradeExecution": false
+}

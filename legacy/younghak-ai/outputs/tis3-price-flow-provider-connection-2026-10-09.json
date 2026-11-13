@@ -1,0 +1,84 @@
+{
+  "receiptVersion": "TIS3_PRICE_FLOW_PROVIDER_CONNECTION_V0_1",
+  "observedAt": "2026-10-09T14:49:00+09:00",
+  "marketState": "MARKET_CLOSED_LAST_SESSION",
+  "primaryProvider": {
+    "provider": "ALPACA",
+    "chatgptConnectorState": "PROVIDER_OBSERVED",
+    "testedSymbol": "SOXL",
+    "stockSnapshot": {
+      "latestTrade": {
+        "timestamp": "2026-10-08T20:14:58.724593Z",
+        "price": 142.84,
+        "size": 100
+      },
+      "latestQuote": {
+        "timestamp": "2026-10-08T20:03:44.065602Z",
+        "bid": 142.27,
+        "ask": 142.65,
+        "bidSize": 100,
+        "askSize": 100
+      },
+      "minuteBar": {
+        "timestamp": "2026-10-08T20:14:00Z",
+        "close": 142.84,
+        "volume": 100
+      },
+      "dailyBar": {
+        "date": "2026-10-08",
+        "open": 150.49,
+        "high": 155.41,
+        "low": 136.32,
+        "close": 142.435,
+        "volume": 1354872,
+        "vwap": 144.212202
+      },
+      "previousDailyBar": {
+        "date": "2026-10-07",
+        "close": 158.83,
+        "volume": 748869,
+        "vwap": 156.586434
+      }
+    },
+    "options": {
+      "feed": "indicative",
+      "returnedContracts": 730,
+      "sampleGreeksObserved": true,
+      "note": "Indicative options feed returned quotes and IV/Greeks on a subset of SOXL contracts."
+    },
+    "runtimeAdapter": {
+      "module": "cloudflare/tis3-alpaca-price-flow-provider.js",
+      "endpoints": [
+        "GET /api/investment/tis3/provider/alpaca/health",
+        "POST /api/investment/tis3/provider/alpaca/pull"
+      ],
+      "credentialNames": [
+        "ALPACA_READ_API_KEY_ID",
+        "ALPACA_READ_API_SECRET_KEY"
+      ],
+      "credentialValuesStored": false,
+      "orderEndpointAvailable": false,
+      "tradeExecution": false,
+      "truthState": "SOURCE_READY_PENDING_RUNTIME_SECRET_AND_DEPLOY_READBACK"
+    }
+  },
+  "supplementalProviders": [
+    {
+      "provider": "BIGDATA_COM",
+      "role": "fundamentals/news/earnings revisions",
+      "chatgptConnectorState": "AVAILABLE"
+    },
+    {
+      "provider": "MASSIVE",
+      "role": "premium stock tick/NBBO/options enrichment",
+      "chatgptConnectorState": "CONNECTED",
+      "testedRealtimeEntitlement": "NOT_ENTITLED"
+    }
+  ],
+  "safety": {
+    "noTrade": true,
+    "credentialsLogged": false,
+    "automaticTradeAuthorityGranted": false
+  },
+  "nextAction": "Verify GitHub contract test, then bind existing/new read-only Alpaca runtime secrets in Cloudflare only with owner-controlled credential action; deploy/readback required for LIVE_VERIFIED."
+}
