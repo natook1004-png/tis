@@ -173,3 +173,17 @@ function base(overrides: Partial<Parameters<typeof assessOrder>[0]> = {}) {
 function order() {
   return { symbol: "NVDA", side: "buy" as const, quantity: 1, orderType: "limit" as const, price: 100, idempotencyKey: "one" };
 }
+
+describe("dashboard", () => {
+  it("serves a read-only dashboard page without order controls", async () => {
+    const { handleRequest } = await import("../src/server.js");
+    const res = await handleRequest(new Request("https://tis.example/"), testEnv() as unknown as Env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const html = await res.text();
+    expect(html).toContain("TIS 대시보드");
+    expect(html).not.toContain("/api/trade/orders");
+    expect(html).not.toContain("/api/trade/resume");
+    expect(res.headers.get("content-security-policy")).toContain("connect-src 'self'");
+  });
+});
