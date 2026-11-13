@@ -50,14 +50,7 @@
     }
   ],
   // R2 (TIS_ARCHIVE) is optional. R2 is not enabled on the account; archive writes are skipped when the binding is absent.
-  "secrets": {
-    "required": [
-      "TIS_READ_KEY",
-      "TIS_TRADE_KEY",
-      "KIWOOM_APPKEY",
-      "KIWOOM_SECRETKEY",
-      "KIWOOM_ACCOUNT_NO",
-      "LIVE_TRADING_CONFIRM"
-    ]
-  }
+  // Secrets (set with `wrangler secret put`, owner only): TIS_READ_KEY, TIS_TRADE_KEY, KIWOOM_APPKEY,
+  // KIWOOM_SECRETKEY, KIWOOM_ACCOUNT_NO, LIVE_TRADING_CONFIRM. They are optional at deploy time:
+  // missing keys fail closed (API 503 KEYS_NOT_CONFIGURED, no Kiwoom calls, live trading off).
 }

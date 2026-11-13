@@ -22,7 +22,7 @@ const US_EXCHANGE: Record<string, string> = { NASDAQ: "ND", NYSE: "NY", AMEX: "N
 
 export function createKiwoomBroker(env: RuntimeEnv, mode: "paper" | "live", fetchImpl: typeof fetch = fetch): Broker {
   const base = kiwoomBaseUrl(mode);
-  const fingerprintPromise = credentialFingerprint(env.KIWOOM_APPKEY, env.KIWOOM_SECRETKEY);
+  const fingerprintPromise = credentialFingerprint(env.KIWOOM_APPKEY ?? "", env.KIWOOM_SECRETKEY ?? "");
 
   async function token(): Promise<string> {
     const fingerprint = await fingerprintPromise;
