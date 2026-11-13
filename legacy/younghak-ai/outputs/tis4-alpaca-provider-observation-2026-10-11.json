@@ -1,0 +1,56 @@
+{
+  "receiptVersion": "TIS4_ALPACA_PROVIDER_OBSERVATION_V1",
+  "asOfDateKST": "2026-10-11",
+  "project": "Younghak AI / Jarvis TIS4",
+  "provider": "Alpaca",
+  "scope": "READ_ONLY_MARKET_DATA",
+  "jobState": "RESULT_PENDING",
+  "truthState": "PROVIDER_OBSERVED_PARTIAL",
+  "connectionEvidence": {
+    "get_asset": {
+      "symbol": "NVDA",
+      "result": "PASS",
+      "name": "NVIDIA Corporation Common Stock",
+      "exchange": "NASDAQ",
+      "status": "active",
+      "assetClass": "us_equity"
+    },
+    "get_stock_latest_trade": {
+      "symbol": "NVDA",
+      "feed": "iex",
+      "result": "PASS",
+      "price": 229.47,
+      "currency": "USD",
+      "size": 100,
+      "exchange": "V",
+      "timestamp": "2026-10-09T20:11:35.087037+00:00"
+    },
+    "get_stock_snapshot": {
+      "symbols": [
+        "NVDA",
+        "SOXL"
+      ],
+      "feed": "iex",
+      "result": "PROVIDER_INTERNAL_ERROR"
+    },
+    "get_option_chain": {
+      "underlying": "NVDA",
+      "feed": "indicative",
+      "result": "PROVIDER_INTERNAL_ERROR"
+    },
+    "get_clock": {
+      "result": "PROVIDER_INTERNAL_ERROR"
+    }
+  },
+  "dataQuality": "PARTIAL",
+  "sourceAdapter": "cloudflare/tis3-alpaca-price-flow-provider.js",
+  "sourceBranch": "feat/tis3-inflection-engine-v01",
+  "runtimeState": "NOT_LIVE_VERIFIED",
+  "runtimeCredentials": "NOT_VERIFIED",
+  "deployment": "NOT_VERIFIED",
+  "tradeExecution": false,
+  "orderEndpointAvailable": false,
+  "ownerApprovalRequiredForOrders": true,
+  "secretValuesIncluded": false,
+  "nextAction": "Resolve provider errors for snapshot/options, bind read-only Alpaca credentials in Cloudflare secret store without exposing values, deploy after checks and validate /api/investment/tis3/provider/alpaca/health and read-only pull with evidence. Never place orders."
+}
