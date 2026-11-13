@@ -47,7 +47,7 @@ async function readCache(env: RuntimeEnv, key: string): Promise<MarketDataResult
 async function writeCache(env: RuntimeEnv, key: string, result: MarketDataResult): Promise<void> {
   try {
     await env.TIS_CACHE.put(key, JSON.stringify(result), { expirationTtl: CACHE_TTL_SECONDS });
-    await env.TIS_ARCHIVE.put(`bars/${key}.json`, JSON.stringify(result));
+    await env.TIS_ARCHIVE?.put(`bars/${key}.json`, JSON.stringify(result));
   } catch {
     // Cache is an optimization. A failed write does not change the measured bars.
   }

@@ -96,7 +96,7 @@ export async function writeAudit(env: RuntimeEnv, record: Omit<AuditRecord, "id"
   index.unshift(stored.id);
   await env.TIS_CACHE.put("audit:index", JSON.stringify(index.slice(0, 200)));
   try {
-    await env.TIS_ARCHIVE.put(`audit/${stored.at.slice(0, 10)}/${stored.id}.json`, json);
+    await env.TIS_ARCHIVE?.put(`audit/${stored.at.slice(0, 10)}/${stored.id}.json`, json);
   } catch (error) {
     logError({ message: "audit archive failed", error: error instanceof Error ? error.message : "error" });
   }
