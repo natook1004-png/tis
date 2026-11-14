@@ -1,0 +1,31 @@
+# TIS 작업 규칙 — 모든 AI 코딩 도구 공통 (Claude·Gemini·Grok·Cursor 등)
+
+이 저장소는 투자 분석과 **실제 증권 주문(키움 REST)** 코드를 함께 가진 운영 Worker `tis`의 원본입니다. main에 Merge되면 `.github/workflows/deploy.yml`로 배포됩니다. 사용자(소유자)가 최종 결정권자입니다.
+
+## 0. 절대 하지 않음 (AI 공통)
+1. **주문하지 않습니다.** `/api/trade/*`(주문·취소·잔고·체결·정지 해제)를 호출하거나, 호출하는 스크립트·크론·워크플로를 만들지 않습니다. 시험은 모의 브로커와 가짜 응답으로만 합니다.
+2. **주문을 켜는 값을 바꾸지 않습니다.** `TRADING_MODE`, `LIVE_TRADING_CONFIRM`, `STRATEGY_ENABLED`, `STRATEGY_*` 신호 스위치, `TICKER_ALLOWLIST`, `STRATEGY_SYMBOLS`, 킬 스위치(`trading:halt`)는 소유자만 바꿉니다. 코드 기본값도 "꺼짐/off/빈 목록"을 유지합니다.
+3. **위험 한도를 넓히지 않습니다.** 주문 1건·하루 매수 합·종목 비중·하루 실현손실·하루 주문 수 기본값을 올리거나 검사를 우회하는 변경은 소유자 결정 없이 하지 않습니다.
+4. **키를 다루지 않습니다.** `TIS_READ_KEY`·`TIS_TRADE_KEY`·키움 앱키·`KRX_API_KEY` 등 비밀값을 만들거나 넣거나 출력·기록하지 않습니다. 읽기 키와 거래 키는 반드시 달라야 합니다(같으면 503 유지).
+5. 결제·송금·유료 플랜·DNS·데이터 삭제를 하지 않습니다.
+
+## 1. AI가 해도 되는 일
+- 분석 코드(`src/analysis`, `src/conditions`, `src/indicators`, `src/market`)의 수정·시험·문서
+- 보기 전용 화면(`src/dashboard.ts`)과 읽기 API(`/api/tis5/*`, `/api/scan/*`, `/api/summary`, `/api/analysis/*`)
+- 주문 계층(`src/trading`)은 **안전을 더하는 변경만**(검사 추가, 거절 강화, 시험 추가). 주문이 더 쉽게 나가게 하는 변경은 소유자 결정 사안입니다.
+
+## 2. 분석 원칙 (TIS 화이트페이퍼 기준)
+- 측정 못 한 값은 `UNMEASURED`/`PARTIAL`이고 숫자는 `null`. **0으로 바꾸지 않습니다.**
+- 레버리지 상품의 신호는 기초자산에서 냅니다. 래퍼 가격은 Portfolio Fit·위험 단계에서만 씁니다.
+- 점수(Quality / Inflection / F-Score / Alpha Entry / 256 Reversal / Portfolio Fit)는 하나로 합치지 않습니다.
+- 채점 공식·가중치는 소유자 화이트페이퍼(현재 v15.15-Rev5)가 기준입니다. 추측으로 채우지 않습니다.
+- "확실히 오른다" 같은 단정·과신 표현을 쓰지 않습니다. 결과는 매수·매도 권유가 아니라 참고 자료입니다.
+
+## 3. 작업 방식
+- main에 직접 커밋하지 않습니다. 작업 브랜치 → PR(첫 줄 `owner: <도구 이름>`) → 시험 통과 → Merge.
+- PR 전에 `npm run typecheck`와 `npm test`를 통과시킵니다.
+- 투자 분석 로직과 주문 계층 변경은 **Gemini 독립 검토 대상**입니다(소유자 지침 4절). 검토 전에는 PR 본문에 "독립 검토 대기"로 적습니다.
+- 자료 위치(Drive): `Younghak_AI/00_PRODUCTION/JARVIS_FINANCE_TIS` (01 현재 기준 · 02 증거 · 04 보고서 · 05 인계). 영학AI 저장소에서 옮겨 온 예전 자료는 `legacy/younghak-ai/`.
+
+## 4. 기록
+PR 본문에 날짜·도구·한 일·시험 결과·위험·되돌리는 법을 적습니다. 비밀값·계좌번호·실제 잔고는 적지 않습니다.
