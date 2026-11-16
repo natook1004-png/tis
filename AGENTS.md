@@ -27,5 +27,7 @@
 - 투자 분석 로직과 주문 계층 변경은 **Gemini 독립 검토 대상**입니다(소유자 지침 4절). 검토 전에는 PR 본문에 "독립 검토 대기"로 적습니다.
 - 자료 위치(Drive): `Younghak_AI/00_PRODUCTION/JARVIS_FINANCE_TIS` (01 현재 기준 · 02 증거 · 04 보고서 · 05 인계). 영학AI 저장소에서 옮겨 온 예전 자료는 `legacy/younghak-ai/`.
 
+- 공통 오픈소스 도구(REA·Crawl4AI·Stagehand·Browser Use·OpenHands)는 `docs/OPEN_SOURCE_TOOLS.md` 기준을 따릅니다(어디서 돌리나·무료 모델만·경쟁 사이트는 공개 동작만 보고 코드·문구 복사 금지·OpenHands 보류). TIS에서는 0절이 우선입니다(어떤 도구로도 주문·키·한도를 건드리지 않음).
+
 ## 4. 기록
 PR 본문에 날짜·도구·한 일·시험 결과·위험·되돌리는 법을 적습니다. 비밀값·계좌번호·실제 잔고는 적지 않습니다.
