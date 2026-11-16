@@ -1,6 +1,6 @@
 # TIS 작업 규칙 — 모든 AI 코딩 도구 공통 (Claude·Gemini·Grok·Cursor 등)
 
-이 저장소는 투자 분석과 **실제 증권 주문(키움 REST)** 코드를 함께 가진 운영 Worker `tis`의 원본입니다. main에 Merge되면 `.github/workflows/deploy.yml`로 배포됩니다. 사용자(소유자)가 최종 결정권자입니다.
+이 저장소는 투자 분석과 **실제 증권 주문(키움 REST)** 코드를 함께 가진 운영 Worker `tis`의 원본입니다. main에 Merge되면 Cloudflare Workers Builds가 배포합니다(빌드 명령 `npm ci && npm test && npm run typecheck` 통과 시에만). `.github/workflows/deploy.yml`은 비상용 수동 배포(workflow_dispatch)만 남깁니다. 사용자(소유자)가 최종 결정권자입니다.
 
 ## 0. 절대 하지 않음 (AI 공통)
 1. **주문하지 않습니다.** `/api/trade/*`(주문·취소·잔고·체결·정지 해제)를 호출하거나, 호출하는 스크립트·크론·워크플로를 만들지 않습니다. 시험은 모의 브로커와 가짜 응답으로만 합니다.

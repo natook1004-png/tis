@@ -1,8 +1,9 @@
 name: Deploy
 
+# 자동 배포는 Cloudflare Workers Builds가 한다(main Merge 시, 빌드 명령에서 npm test·typecheck 통과해야 배포).
+# 이 워크플로는 비상용 수동 배포만 남긴다. (2026-11-16)
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
