@@ -48,12 +48,12 @@ def split_diff(diff):
     return "".join(kept), skipped
 
 
-def gemini(prompt):
+def gemini(prompt, model):
     body = json.dumps({"contents": [{"role": "user", "parts": [{"text": prompt}]}],
                        "generationConfig": {"temperature": 0.2}}).encode()
     last = ""
     for attempt in range(4):  # 429/500/503 재시도, 시간 초과는 1번만 재시도
-        req = urllib.request.Request(f"{API}/models/{MODEL}:generateContent", data=body, method="POST",
+        req = urllib.request.Request(f"{API}/models/{model}:generateContent", data=body, method="POST",
                                      headers={"x-goog-api-key": KEY, "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=480) as r:
@@ -67,7 +67,7 @@ def gemini(prompt):
             msg = e.read().decode("utf-8", "replace")[:500]
             last = f"HTTP {e.code}: {msg}"
             if e.code == 404:
-                raise RuntimeError(f"모델 '{MODEL}'을 찾지 못함. 저장소 변수 GEMINI_MODEL로 바꿀 수 있음. {last}")
+                raise LookupError(f"모델 '{model}' 없음: {last}")
             if e.code not in (429, 500, 503):
                 raise RuntimeError(last)
             time.sleep(15 * (attempt + 1))
@@ -78,6 +78,24 @@ def gemini(prompt):
     if last.startswith("HTTP 429"):
         raise RuntimeError("무료 사용량 한도 초과(429). 유료 전환하지 않고 멈춤. 나중에 다시 요청하세요.")
     raise RuntimeError(last)
+
+
+def fallback_models(primary):
+    """과부하(503) 등으로 실패하면 같은 키로 쓸 수 있는 다른 flash 계열 모델을 고른다(이름을 추측하지 않고 목록 API로 확인)."""
+    try:
+        req = urllib.request.Request(f"{API}/models?pageSize=200", headers={"x-goog-api-key": KEY})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            models = json.loads(r.read()).get("models", [])
+    except Exception as e:
+        print(f"모델 목록 조회 실패: {e}", flush=True)
+        return []
+    names = [m["name"].split("/", 1)[-1] for m in models
+             if "generateContent" in m.get("supportedGenerationMethods", [])]
+    pat = re.compile(r"^gemini-(\d+(?:\.\d+)?)-flash(-lite)?$")
+    cands = [n for n in names if pat.match(n) and n != primary]
+    cands.sort(key=lambda n: (float(pat.match(n).group(1)), pat.match(n).group(2) is None), reverse=True)
+    print("대체 후보: " + ", ".join(cands[:5]), flush=True)
+    return cands
 
 
 def main():
@@ -114,17 +132,28 @@ def main():
 {sent or '(보낼 변경 없음)'}
 """
     head = pr["head"]["sha"][:7]
-    try:
-        review = gemini(prompt)
-    except Exception as e:
-        comment(f"### Gemini 독립 검토 실패\n- 커밋 `{head}` · 모델 `{MODEL}`\n- 이유: {e}")
+    tried, review, used, errors = [], None, None, []
+    for model in [MODEL] + fallback_models(MODEL):
+        if len(tried) >= 3:
+            break
+        tried.append(model)
+        try:
+            review, used = gemini(prompt, model), model
+            break
+        except Exception as e:
+            errors.append(f"`{model}`: {str(e)[:300]}")
+            print(f"model {model} failed: {str(e)[:300]}", flush=True)
+            if "429" in str(e) and "한도" in str(e):
+                break
+    if review is None:
+        comment(f"### Gemini 독립 검토 실패\n- 커밋 `{head}`\n" + "".join(f"- {x}\n" for x in errors))
         sys.exit(1)
     note = []
     if skipped:
         note.append("보내지 않은 파일(규칙상 제외): " + ", ".join(f"`{s}`" for s in skipped))
     if truncated:
         note.append("diff가 길어 뒷부분은 보내지 않음")
-    comment(f"### Gemini 독립 검토\n- 커밋 `{head}` · 모델 `{MODEL}` · 무료 사용량\n"
+    comment(f"### Gemini 독립 검토\n- 커밋 `{head}` · 모델 `{used}` · 무료 사용량\n"
             + "".join(f"- {n}\n" for n in note) + "\n" + review
             + "\n\n<sub>참고 의견입니다. Merge 결정은 Claude 검증과 소유자 판단으로 합니다.</sub>")
 
