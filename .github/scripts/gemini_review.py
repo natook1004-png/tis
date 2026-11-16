@@ -52,11 +52,11 @@ def gemini(prompt):
     body = json.dumps({"contents": [{"role": "user", "parts": [{"text": prompt}]}],
                        "generationConfig": {"temperature": 0.2}}).encode()
     last = ""
-    for attempt in range(4):
+    for attempt in range(4):  # 429/500/503 재시도, 시간 초과는 1번만 재시도
         req = urllib.request.Request(f"{API}/models/{MODEL}:generateContent", data=body, method="POST",
                                      headers={"x-goog-api-key": KEY, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=180) as r:
+            with urllib.request.urlopen(req, timeout=480) as r:
                 j = json.loads(r.read())
             parts = (j.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
             text = "".join(p.get("text", "") for p in parts).strip()
@@ -71,6 +71,10 @@ def gemini(prompt):
             if e.code not in (429, 500, 503):
                 raise RuntimeError(last)
             time.sleep(15 * (attempt + 1))
+        except (TimeoutError, OSError) as e:
+            last = f"응답 시간 초과·연결 오류: {e}"
+            if attempt >= 1:
+                break
     if last.startswith("HTTP 429"):
         raise RuntimeError("무료 사용량 한도 초과(429). 유료 전환하지 않고 멈춤. 나중에 다시 요청하세요.")
     raise RuntimeError(last)
