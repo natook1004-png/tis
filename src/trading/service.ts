@@ -3,6 +3,7 @@ import { executionState } from "./mode.js";
 import { marketOfSymbol, sessionStatus, type Market } from "./hours.js";
 import { assessOrder, type RiskLimits } from "./risk.js";
 import { clearHalt, readCounter, readHalt, readIdempotency, withLock, writeAudit, writeCounter, writeHalt, writeIdempotency } from "./store.js";
+import { orderJournalInput, recordJournalEntrySafely } from "../journal/store.js";
 import { BrokerRejected, BrokerUncertain, type Broker, type OrderSide, type OrderType } from "./types.js";
 
 export type OrderRequest = {
@@ -16,6 +17,8 @@ export type OrderRequest = {
   idempotencyKey?: string;
   allowClosedMarket?: boolean;
   strategy?: string;
+  signalId?: string;
+  whySummaryKo?: string;
 };
 
 export function riskLimits(env: RuntimeEnv): RiskLimits {
@@ -39,19 +42,42 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
   const session = sessionStatus(market, now);
   const currency = market === "KR" ? "KRW" : "USD";
   const base = { ...execution, market, session, symbol: request.symbol, side: request.side, orderPlaced: false as boolean };
+  const remember = (status: "intent" | "filled" | "blocked" | "rejected" | "uncertain", orderId: string | null) => {
+    if (execution.tradingMode !== "paper" && execution.tradingMode !== "live") return Promise.resolve();
+    return recordJournalEntrySafely(env, orderJournalInput({
+      ticker: request.symbol,
+      side: request.side,
+      quantity: request.quantity,
+      price: request.price,
+      time: now.toISOString(),
+      mode: execution.tradingMode,
+      status,
+      signalId: request.signalId ?? null,
+      whySummaryKo: request.whySummaryKo ?? null,
+      strategy: request.strategy ?? null,
+      orderId,
+      fillPrice: null,
+      fillQuantity: null,
+      fillTime: null,
+    }));
+  };
   if (!execution.tradeExecution) {
     await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [execution.blockReason ?? "BLOCKED"], null, null, currency));
+    await remember("blocked", null);
     return { ...base, status: "blocked", reasons: [execution.blockReason ?? "BLOCKED"] };
   }
   if (!session.open && !request.allowClosedMarket) {
     await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [session.reason], null, null, currency));
+    await remember("blocked", null);
     return { ...base, status: "blocked", reasons: [session.reason] };
   }
   if (session.quality === "UNMEASURED" && !request.allowClosedMarket) {
     await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [session.reason], null, null, currency));
+    await remember("blocked", null);
     return { ...base, status: "blocked", reasons: [session.reason] };
   }
   if (!env.KIWOOM_APPKEY || !env.KIWOOM_SECRETKEY || !env.KIWOOM_ACCOUNT_NO) {
+    await remember("blocked", null);
     return { ...base, status: "blocked", reasons: ["BROKER_SECRETS_MISSING"] };
   }
   const idempotencyKey = request.idempotencyKey ?? `manual:${crypto.randomUUID()}`;
@@ -81,6 +107,7 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
     if (!decision.allowed) {
       await writeIdempotency(env, idempotencyKey, { status: "rejected", orderId: null, at: new Date().toISOString() });
       await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "rejected", decision.reasons, decision.notional, null, currency));
+      await remember("rejected", null);
       return { ...base, status: "rejected", reasons: decision.reasons, notional: decision.notional, halted: decision.halt || execution.halted };
     }
     await writeIdempotency(env, idempotencyKey, { status: "pending", orderId: null, at: new Date().toISOString() });
@@ -102,6 +129,7 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
       });
       await writeIdempotency(env, idempotencyKey, { status: "sent", orderId: placed.orderId, at: new Date().toISOString() });
       await writeAudit(env, auditFrom(request, execution.tradingMode, true, "sent", [], decision.notional, placed.orderId, currency));
+      await remember("intent", placed.orderId);
       return { ...base, status: "sent", reasons: [], orderId: placed.orderId, notional: decision.notional, orderPlaced: true, tradeExecution: true };
     } catch (error) {
       if (error instanceof BrokerRejected) {
@@ -109,11 +137,13 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
         await writeCounter(env, orderKey, previousOrders);
         await writeIdempotency(env, idempotencyKey, { status: "rejected", orderId: null, at: new Date().toISOString() });
         await writeAudit(env, auditFrom(request, execution.tradingMode, true, "rejected", [error.message], decision.notional, null, currency));
+        await remember("rejected", null);
         return { ...base, status: "rejected", reasons: [error.message], notional: decision.notional };
       }
       const message = error instanceof BrokerUncertain ? error.message : "ORDER_UNCERTAIN";
       await writeIdempotency(env, idempotencyKey, { status: "uncertain", orderId: null, at: new Date().toISOString() });
       await writeAudit(env, auditFrom(request, execution.tradingMode, true, "uncertain", [message], decision.notional, null, currency));
+      await remember("uncertain", null);
       return { ...base, status: "uncertain", reasons: [message], notional: decision.notional };
     }
   });

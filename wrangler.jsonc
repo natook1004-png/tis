@@ -16,10 +16,12 @@
       "head_sampling_rate": 0.01
     }
   },
-  // */15 is the existing session check and does not place orders while TRADING_HALT is true.
-  // 30 22 * * 1-5 refreshes the macro panel and matured signal outcomes only. It never calls the broker.
+  // Live schedule is this analysis cron only (22:30 UTC = 07:30 KST). It refreshes macro data,
+  // signal outcomes, and watchlist price caches. It does not call the broker.
+  // Re-enabling auto-trading later means adding "*/15 * * * 1-5" back. The Cloudflare free
+  // plan allows 5 cron triggers per account (dogubox 1, younghak-ai 3, tis 1).
   "triggers": {
-    "crons": ["*/15 * * * 1-5", "30 22 * * 1-5"]
+    "crons": ["30 22 * * 1-5"]
   },
   "vars": {
     "TRADING_MODE": "off",

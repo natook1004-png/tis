@@ -128,13 +128,26 @@ curl -H "Authorization: Bearer $TIS_TRADE_KEY" \
 
 curl -X POST -H "Authorization: Bearer $TIS_TRADE_KEY" \
   https://<worker>/api/trade/resume
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" \
+  "https://<worker>/api/journal?marks=NVDA:120"
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" \
+  https://<worker>/api/journal/stats
+
+curl -X POST -H "Authorization: Bearer $TIS_TRADE_KEY" \
+  -H "content-type: application/json" \
+  -d '{"reason":"추세 확인","tags":["watch"]}' \
+  https://<worker>/api/journal/<id>/note
 ```
+
+매매일지는 paper/live 주문 시도와 선택적 백테스트(`recordJournal: true`)를 KV에 남깁니다. 기록 자체는 주문을 내지 않습니다. 체결가가 없으면 실현손익은 `null`입니다. 매수 잔량과 `marks`가 있을 때만 평가손익을 계산합니다. 노트 수정은 거래 키만 됩니다.
 
 국내 매수/매도는 `kt10000`/`kt10001`, 취소는 `kt10003` (`POST /api/dostk/ordr`)입니다. 미국 매수/매도/취소는 `ust20000`/`ust20001`/`ust20003` (`POST /api/us/ordr`)입니다. 잔고는 국내 `kt00018`, 미국 `ust21070`입니다. 당일 실현손익은 국내 `ka10074`, 미국 `ust21630`입니다. 체결은 국내 `ka10076`, 미국 `ust21510`입니다. 토큰은 `POST /oauth2/token`(`grant_type=client_credentials`, `appkey`, `secretkey`)입니다.
 
 ## 자동매매
 
-평일 15분마다 크론이 돕니다. 장중이 아니면 주문을 내지 않습니다. 한국 정규장은 09:00–15:30 KST, 미국 정규장은 09:30–16:00 ET입니다. 휴장 달력은 2026–2027만 들어 있습니다. 그 밖 연도는 휴장을 측정할 수 없으므로 자동 주문을 멈춥니다.
+배포된 크론은 평일 22:30 UTC(한국시간 07:30) 하나뿐입니다. 매크로 캐시, 시그널 성과, 관심종목 시세 캐시만 갱신하고 주문은 만들지 않습니다. 자동매매를 다시 켜려면 `wrangler.jsonc`에 `*/15 * * * 1-5`를 되넣어야 합니다. Cloudflare 무료 플랜은 계정당 크론 5개입니다. 지금은 dogubox 1, younghak-ai 3, tis 1이라 15분 크론을 추가하면 한도에 닿습니다. 장중 판단이 필요하면 한국 정규장 09:00–15:30 KST, 미국 정규장 09:30–16:00 ET를 쓰고, 휴장 달력은 2026–2027만 들어 있습니다.
 
 자동 주문이 나가려면 다음이 모두 필요합니다.
 
@@ -219,7 +232,11 @@ CI는 pull request와 `main`에서 타입체크와 테스트를 돌립니다. �
 
 PineTS, piner, OpenPineScript 같은 AGPL/GPL 조건식 엔진은 넣지 않았습니다. 키움 조건검색식은 영웅문 밖에서 실행할 수 없어, 여기서는 일봉으로 다시 계산합니다.
 
-공공데이터포털 주식시세(금융위원회, `getStockPriceInfo_V2`)는 공공누리 4유형으로 안내되어 있습니다. 출처 표시, 비영리, 변경 금지, 재배포 금지가 걸릴 수 있으므로 기본 시세는 Yahoo이고 KRX는 키를 넣은 경우에만 씁니다. 그 응답을 Younghak AI나 외부에 다시 배포하지 않는 편이 안전합니다. 상업적 이용은 한국거래소 데이터 정책을 확인해야 합니다.
+시세 자동 순서는 미국 Yahoo 다음 Stooq, 한국 Yahoo 다음 Stooq 다음 Naver입니다. 응답 `source`와 `sourcesTried`에 실제로 쓴 출처가 남고, 성공한 일봉만 KV에 캐시합니다. 모두 실패하면 바는 비고 품질은 `UNMEASURED`입니다. 빈 가격은 0으로 바꾸지 않습니다.
+
+Yahoo Finance 차트는 비공식이고 `yahoo-finance2`(MIT)로 호출합니다. Stooq 일봉 CSV와 Naver 시세 JSON도 공개 라이선스 피드가 아니므로 개인 분석 이상으로 재배포하지 않는 편이 안전합니다. 한투(KIS) 주문 코드는 넣지 않았습니다. `source=krx`일 때만 공공데이터포털을 씁니다.
+
+공공데이터포털 주식시세(금융위원회, `getStockPriceInfo_V2`)는 공공누리 4유형으로 안내되어 있습니다. 출처 표시, 비영리, 변경 금지, 재배포 금지가 걸릴 수 있습니다. 그 응답을 Younghak AI나 외부에 다시 배포하지 않는 편이 안전합니다. 상업적 이용은 한국거래소 데이터 정책을 확인해야 합니다.
 
 ## 256 규칙
 
