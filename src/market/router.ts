@@ -1,4 +1,5 @@
 import type { RuntimeEnv } from "../env.js";
+import { fetchNaverBars, fetchStooqBars, fetchWithFallback, sourceOrder, yahooCandidates, type QuoteSourceId } from "./fallback.js";
 import { createKrxSource } from "./krx.js";
 import { emptyMarketResult, type MarketDataResult, type MarketDataSource } from "./types.js";
 import { createYahooSource } from "./yahoo.js";
@@ -16,10 +17,27 @@ export async function loadDailyBars(
     const cached = await readCache(env, cacheKey);
     if (cached) return cached;
   }
-  const source = selectSource(env, symbol, options.source);
-  const result = await source.getDailyBars(symbol, lookbackDays);
+  const result = options.source === "stooq"
+    ? await fetchStooqBars(symbol)
+    : options.source === "naver"
+      ? await fetchNaverBars(symbol)
+      : options.source && options.source !== "auto"
+        ? await selectSource(env, symbol, options.source).getDailyBars(symbol, lookbackDays)
+        : await fetchWithFallback(symbol, sourceOrder(symbol).map((id) => ({ id, load: () => loadNamedSource(env, symbol, id, lookbackDays) })));
   if (result.bars.length) await writeCache(env, cacheKey, result);
   return result;
+}
+
+async function loadNamedSource(env: RuntimeEnv, symbol: string, id: QuoteSourceId, lookbackDays: number): Promise<MarketDataResult> {
+  if (id === "stooq") return fetchStooqBars(symbol);
+  if (id === "naver") return fetchNaverBars(symbol);
+  const yahoo = createYahooSource(env.TIS_CACHE);
+  let last = emptyMarketResult(symbol, "yahoo", ["NO_BARS"]);
+  for (const candidate of yahooCandidates(symbol)) {
+    last = await yahoo.getDailyBars(candidate, lookbackDays);
+    if (last.bars.length) return { ...last, symbol };
+  }
+  return last;
 }
 
 function selectSource(env: RuntimeEnv, symbol: string, requested?: string): MarketDataSource {

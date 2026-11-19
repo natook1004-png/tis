@@ -20,6 +20,8 @@ import { setKillSwitch, submitOrder, type OrderRequest } from "./trading/service
 import type { Broker, OrderSide, OrderType } from "./trading/types.js";
 import { dashboardResponse } from "./dashboard.js";
 import { readMacroCache, refreshMacroCache } from "./macro/panel.js";
+import { listJournal, journalView, parseMarks, recordJournalEntrySafely, updateJournalNote } from "./journal/store.js";
+import { journalStats } from "./journal/pnl.js";
 import { listSignals, recordSignals, signalStats } from "./signals/book.js";
 import { cardsFromEvaluation } from "./signals/why.js";
 
@@ -64,7 +66,31 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       const body = asRecord(await readJson(request));
       const normalized = normalizeBars(body.bars ?? []);
       if (normalized.error) return json(withExecution({ ready: false, quality: "UNMEASURED", missing: [normalized.error] }, execution));
-      return json(withExecution(backtest256Reversal(normalized.bars.slice(0, 800), { splitAdjusted: body.splitAdjusted === true }), execution));
+      const backtest = backtest256Reversal(normalized.bars.slice(0, 800), { splitAdjusted: body.splitAdjusted === true });
+      if (body.recordJournal === true) {
+        const ticker = String(body.symbol ?? body.ticker ?? "").toUpperCase();
+        for (const hit of backtest.hits) {
+          const exitPrice = hit.forwardPct === null || !(hit.close > 0) ? null : hit.close * (1 + hit.forwardPct / 100);
+          await recordJournalEntrySafely(env, {
+            ticker: ticker || "BACKTEST",
+            side: "buy",
+            quantity: 1,
+            price: hit.close,
+            time: `${hit.date}T00:00:00.000Z`,
+            mode: "backtest",
+            status: "intent",
+            signalId: null,
+            whySummaryKo: hit.signal,
+            strategy: hit.signal,
+            orderId: null,
+            fillPrice: null,
+            fillQuantity: null,
+            fillTime: null,
+            exitPrice,
+          });
+        }
+      }
+      return json(withExecution({ ...backtest, orderPlaced: false }, execution));
     }
     if (request.method === "POST" && path === "/api/analysis/leveraged-divergence") {
       return json(withExecution(await divergenceRoute(env, asRecord(await readJson(request))), execution));
@@ -75,6 +101,22 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       const limit = Number(url.searchParams.get("limit") ?? "30");
       const signals = await listSignals(env, Number.isFinite(limit) ? Math.min(Math.max(limit, 1), 100) : 30);
       return json(withExecution({ signals, orderPlaced: false }, execution));
+    }
+    if (request.method === "GET" && path === "/api/journal/stats") {
+      const rows = journalView(await listJournal(env, 500), parseMarks(url.searchParams.get("marks")));
+      return json(withExecution(journalStats(rows), execution));
+    }
+    if (request.method === "GET" && path === "/api/journal") {
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const rows = journalView(await listJournal(env, Number.isFinite(limit) ? Math.min(limit, 200) : 50), parseMarks(url.searchParams.get("marks")));
+      return json(withExecution({ trades: rows, orderPlaced: false }, execution));
+    }
+    const noteMatch = path.match(/^\/api\/journal\/([^/]+)\/note$/);
+    if (request.method === "POST" && noteMatch?.[1]) {
+      await authorize(request, rawEnv, "trade");
+      const updated = await updateJournalNote(env, decodeURIComponent(noteMatch[1]), asRecord(await readJson(request)));
+      if (!updated) return json({ error: "NOT_FOUND", orderPlaced: false }, 404);
+      return json({ trade: updated, orderPlaced: false, tradeExecution: execution.tradeExecution });
     }
     return json({ error: "NOT_FOUND", ...execution }, 404);
   } catch (error) {
