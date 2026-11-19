@@ -63,7 +63,22 @@ curl -H "Authorization: Bearer $TIS_READ_KEY" \
 
 curl -H "Authorization: Bearer $TIS_READ_KEY" \
   "https://<worker>/api/summary?symbol=NVDA"
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/macro
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/signals/recent
+
+curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/signals/stats
 ```
+
+`GET /api/macro`와 시그널 경로는 읽기 키가 필요합니다. `/health`만 인증 없이 두고, 시세·국면은 공개하지 않습니다. 매크로 응답이 없으면 그 요청에서 한 번 계산해 KV `macro:panel:v1`에 넣습니다. 평일 22:30 UTC 크론도 같은 캐시를 갱신하고, 만기된 시그널의 5/20/60 거래일 성과를 채웁니다. 이 크론은 주문을 만들지 않습니다.
+
+매크로 항목은 VIX, 미국 10년-2년, 하이일드 스프레드, WALCL·지급준비금·RRP·TGA, 순유동성(WALCL−TGA−RRP, RRP는 10억 달러 단위를 100만 달러로 환산), S&P500·나스닥·코스피·코스닥의 52주 고점 대비 낙폭, 원/달러입니다. 값이 없으면 `null`입니다. 국면 기준은 응답의 설명 문장과 `src/macro/regime.ts`의 `REGIME_THRESHOLDS`에 있습니다. 종합 점수는 VIX, 금리차, 하이일드, 순유동성 4주 변화, 네 지수 낙폭, 원/달러 20거래일 변화를 위험선호 +1, 중립 0, 위험회피 -1로 평균합니다. 총자산 수준 자체는 점수에 넣지 않습니다.
+
+시그널 `why`는 TIS5 축 값과 256 규칙의 통과 여부를 담습니다. 기록은 측정된 TIS5 점수, 또는 256 확인·관찰이고 진입 종가가 있을 때만 KV에 남습니다. 적중은 해당 거래일 수 뒤 종가 수익률이 0보다 큰 경우입니다. 최대 역행(MAE)은 그 구간의 최저가 대비 진입가입니다. 일봉이 모자라면 해당 기간은 `pending`이고 적중률은 `null`입니다.
+
+FRED는 키 없이 `fredgraph.csv`를 씁니다. `FRED_API_KEY`가 있으면 JSON API를 먼저 시도하고, 실패하면 CSV로 돌아갑니다. 키 값은 로그에 남기지 않습니다.
+
 
 `GET /api/summary`는 KV에 이미 있는 요약만 읽습니다. 시세를 다시 받지 않고 주문도 내지 않습니다. Younghak AI는 이 경로와 규칙 조회만 호출하면 됩니다. 캐시가 없으면 `quality`는 `UNMEASURED`이고 점수는 `null`입니다.
 

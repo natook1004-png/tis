@@ -19,6 +19,9 @@ import { runAutoTrade } from "./trading/strategy.js";
 import { setKillSwitch, submitOrder, type OrderRequest } from "./trading/service.js";
 import type { Broker, OrderSide, OrderType } from "./trading/types.js";
 import { dashboardResponse } from "./dashboard.js";
+import { readMacroCache, refreshMacroCache } from "./macro/panel.js";
+import { listSignals, recordSignals, signalStats } from "./signals/book.js";
+import { cardsFromEvaluation } from "./signals/why.js";
 
 const SCAN_CAP = 20;
 
@@ -65,6 +68,13 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     }
     if (request.method === "POST" && path === "/api/analysis/leveraged-divergence") {
       return json(withExecution(await divergenceRoute(env, asRecord(await readJson(request))), execution));
+    }
+    if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
+    if (request.method === "GET" && path === "/api/signals/stats") return json(withExecution(await signalStats(env), execution));
+    if (request.method === "GET" && path === "/api/signals/recent") {
+      const limit = Number(url.searchParams.get("limit") ?? "30");
+      const signals = await listSignals(env, Number.isFinite(limit) ? Math.min(Math.max(limit, 1), 100) : 30);
+      return json(withExecution({ signals, orderPlaced: false }, execution));
     }
     return json({ error: "NOT_FOUND", ...execution }, 404);
   } catch (error) {
@@ -175,7 +185,9 @@ async function evaluate(env: RuntimeEnv, body: Record<string, unknown>) {
     orderPlaced: false as const,
   };
   if (symbol) await env.TIS_CACHE.put(`summary:${symbol}`, JSON.stringify(summary));
-  return { symbol, legacy, alpha, reversal256: reversal, surge, screen: screenConditions(indicators), leveragedDivergence: divergence, summary, orderPlaced: false as const };
+  const why = cardsFromEvaluation({ ticker: symbol, bars: normalized.bars, legacy, reversal });
+  const recorded = await recordSignals(env, why);
+  return { symbol, legacy, alpha, reversal256: reversal, surge, screen: screenConditions(indicators), leveragedDivergence: divergence, why, recordedSignalIds: recorded.map((item) => item.id), summary, orderPlaced: false as const };
 }
 
 async function divergenceRoute(env: RuntimeEnv, body: Record<string, unknown>) {
@@ -208,7 +220,9 @@ async function scan256(env: RuntimeEnv, body: Record<string, unknown>) {
     let bars = normalizeBars(provided[symbol] ?? []).bars;
     if (!bars.length && body.refresh === true) bars = (await loadDailyBars(env, symbol, { refresh: true })).bars;
     const reversal = scan256Reversal({ bars, underlyingSymbol: symbol, splitAdjusted: body.splitAdjusted === true });
-    results.push({ symbol, ...reversal });
+    const why = cardsFromEvaluation({ ticker: symbol, bars, legacy: emptyLegacy(), reversal });
+    await recordSignals(env, why.filter((card) => card.type === "reversal256"));
+    results.push({ symbol, ...reversal, why: why.find((card) => card.type === "reversal256") });
   }
   return { quality: results.every((result) => result.quality === "MEASURED") ? "MEASURED" : "PARTIAL", results, cappedAt: SCAN_CAP };
 }
@@ -257,6 +271,21 @@ function armedBroker(env: RuntimeEnv, execution: ReturnType<typeof executionStat
   if (execution.tradingMode === "paper" && execution.tradeExecution) return createKiwoomBroker(env, "paper");
   if (execution.tradingMode === "live" && execution.liveTrading) return createKiwoomBroker(env, "live");
   return null;
+}
+
+async function macroRoute(env: RuntimeEnv) {
+  const cached = await readMacroCache(env);
+  if (cached) return cached;
+  return refreshMacroCache(env, fetch);
+}
+
+function emptyLegacy() {
+  return {
+    score: null,
+    quality: "UNMEASURED" as const,
+    componentScores: { comprehensiveV4: null, upsideV2: null, upsidePct: null, momentum: null, technical: null, macro: null },
+    missing: ["NOT_REQUESTED"],
+  };
 }
 
 function rejectingBroker(): Broker {
