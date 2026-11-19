@@ -26,11 +26,13 @@ type RuntimeVar = (typeof RUNTIME_VARS)[number];
 /** Vars are strings at runtime even though wrangler snapshots their current literals. */
 export type RuntimeEnv = Omit<Env, RuntimeVar> & { [Key in RuntimeVar]: string } & {
   KRX_API_KEY?: string;
+  FRED_API_KEY?: string;
   TIS_ARCHIVE?: R2Bucket;
 };
 
 interface EnvWithOptionalKrx extends Env {
   KRX_API_KEY?: string;
+  FRED_API_KEY?: string;
   TIS_ARCHIVE?: R2Bucket;
 }
 
@@ -46,6 +48,7 @@ export function runtimeEnv(env: Env): RuntimeEnv {
     KIWOOM_ACCOUNT_NO: source.KIWOOM_ACCOUNT_NO,
     LIVE_TRADING_CONFIRM: source.LIVE_TRADING_CONFIRM,
     KRX_API_KEY: source.KRX_API_KEY,
+    FRED_API_KEY: source.FRED_API_KEY,
     TRADING_MODE: source.TRADING_MODE,
     TRADING_HALT: source.TRADING_HALT,
     STRATEGY_ENABLED: source.STRATEGY_ENABLED,
