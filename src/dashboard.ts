@@ -33,7 +33,7 @@ a{color:var(--c)}
 <section><h2>보유 종목 → 기초자산 노출</h2><p class="note">한 줄에 한 종목: 티커, 평가금액(원), 레버리지 배수, 기초자산. 예) <code>NVDL, 3000000, 2, NVDA</code>. 첫 줄에 제목이 있으면 건너뜁니다.</p>
 <textarea id="hold" placeholder="NVDL, 3000000, 2, NVDA&#10;SOXL, 2000000, 3, SOXX&#10;NVDA, 1500000, 1, NVDA"></textarea><button id="expBtn">노출 계산</button><div class="msg" id="expMsg"></div><div class="tbl" id="expOut"></div></section>
 
-<section><h2>바로가기</h2><p class="note"><a href="https://formula-workshop.map2017-eea.workers.dev/" target="_blank" rel="noopener">수식공방(영웅문·트레이딩뷰 조건식)</a> · <a href="/health" target="_blank" rel="noopener">서버 상태 원문</a></p></section>
+<section><h2>바로가기</h2><p class="note"><a href="/elliott">엘리엇 파동 후보(주식·코인 차트)</a> · <a href="https://formula-workshop.map2017-eea.workers.dev/" target="_blank" rel="noopener">수식공방(영웅문·트레이딩뷰 조건식)</a> · <a href="/health" target="_blank" rel="noopener">서버 상태 원문</a></p></section>
 </main>
 <script>
 (function(){
