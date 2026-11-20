@@ -73,7 +73,7 @@ curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/signals/stats
 
 ### 엘리엇 파동 후보 (보기 전용)
 
-화면: `https://<worker>/elliott` (대시보드 바로가기에 링크). 데이터: `GET /api/elliott?symbol=BTC-USD&days=365` (읽기 키 필요, `refresh=1`이면 캐시를 건너뜀).
+화면: `https://<worker>/elliott` (대시보드 바로가기에 링크). 데이터: `GET /api/elliott?symbol=BTC-USD&days=365` — 키 없이 볼 수 있음(6시간 캐시). `refresh=1`(캐시 건너뛰기)은 읽기 키 필요. 다른 `/api/*`는 그대로 키가 필요합니다.
 
 - 실제 일봉(야후→Stooq→네이버 순, 6시간 캐시)에서 고점·저점을 ATR 배수 3·5·8(작은·중간·큰 파동)로 찾습니다.
 - 최근 고점·저점으로 충격파(0~5)와 지그재그(ABC)를 맞춰 보고, 기본 규칙(2파가 1파 시작을 넘지 않음, 3파가 1파 끝을 넘고 가장 짧지 않음, 4파가 1파와 겹치지 않음, B파 100% 미만, C파가 A파 끝을 넘음)을 통과한 것만 후보로 냅니다.

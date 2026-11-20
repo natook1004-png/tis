@@ -35,6 +35,20 @@ export function stooqSymbol(symbol: string): string {
   return `${upper}.us`;
 }
 
+const SOURCE_TIMEOUT_MS = 10_000;
+const TIMED_OUT = Symbol("timeout");
+
+/** 소스 하나가 멈춰도 다음 소스로 넘어가게 한다(Grok 수정안, 2026-11-20). */
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 export async function fetchWithFallback(
   symbol: string,
   loaders: { id: QuoteSourceId; load: () => Promise<MarketDataResult> }[],
@@ -44,7 +58,11 @@ export async function fetchWithFallback(
   for (const loader of loaders) {
     sourcesTried.push(loader.id);
     try {
-      const result = await loader.load();
+      const result = await withTimeout(loader.load(), SOURCE_TIMEOUT_MS);
+      if (result === TIMED_OUT) {
+        missing.push(`${loader.id}:TIMEOUT`);
+        continue;
+      }
       if (result.bars.length) return { ...result, source: loader.id, sourcesTried };
       missing.push(...result.missing.map((item) => `${loader.id}:${item}`));
     } catch {
