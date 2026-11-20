@@ -384,7 +384,6 @@ export function analyzeElliott(input: readonly Bar[], options: { multiplier?: nu
       if (seen.has(signature) && (dup < 0 || (built[dup]?.confidence ?? 0) >= confidence)) return;
       if (dup >= 0) built.splice(dup, 1);
       seen.add(signature);
-      seen.add(signature);
       const points: WavePoint[] = pts.map((pivot, i) => ({ label: labels[i] ?? "", index: pivot.index, date: pivot.date, price: pivot.price }));
       const first = points[0];
       const lastPoint = points.at(-1);

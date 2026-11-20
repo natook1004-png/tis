@@ -94,6 +94,19 @@ describe("elliott candidates", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it("counts a down zigzag and drops one whose B wave passes the start of A", () => {
+    // 상승 뒤 조정: A 200→150, B 61.8% 되돌림, C 진행
+    const a = 150;
+    const b = a + 50 * 0.618;
+    const ok = analyzeElliott(path([120, 200, a, b, b - 50 * 0.9], 40), { multiplier: 3 });
+    const zz = ok.candidates.find((c) => c.kind === "zigzag" && c.points.length === 4);
+    expect(zz?.points.map((p) => p.label)).toEqual(["0", "A", "B", "C"]);
+    expect(zz?.direction).toBe("down");
+    expect(zz?.invalidation.price).toBeCloseTo(200 * 1.003, 0);
+    const bad = analyzeElliott(path([120, 200, 150, 215, 160], 40), { multiplier: 3 });
+    expect(bad.candidates.find((c) => c.kind === "zigzag" && c.points[1]?.price !== undefined && Math.round(c.points[0]?.price ?? 0) === Math.round(200 * 1.003))).toBeUndefined();
+  });
+
   it("reports short history as unmeasured, not as zero candidates", () => {
     const result = analyzeElliott(path([100, 120], 30));
     expect(result.quality).toBe("UNMEASURED");
