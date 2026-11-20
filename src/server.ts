@@ -19,6 +19,8 @@ import { runAutoTrade } from "./trading/strategy.js";
 import { setKillSwitch, submitOrder, type OrderRequest } from "./trading/service.js";
 import type { Broker, OrderSide, OrderType } from "./trading/types.js";
 import { dashboardResponse } from "./dashboard.js";
+import { analyzeElliott } from "./analysis/elliott.js";
+import { elliottPageResponse } from "./elliott-page.js";
 import { readMacroCache, refreshMacroCache } from "./macro/panel.js";
 import { listJournal, journalView, parseMarks, recordJournalEntrySafely, updateJournalNote } from "./journal/store.js";
 import { journalStats } from "./journal/pnl.js";
@@ -34,6 +36,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
   try {
     const execution = executionState(env, await readHalt(env));
     if (request.method === "GET" && (path === "/" || path === "/dashboard")) return dashboardResponse();
+    if (request.method === "GET" && path === "/elliott") return elliottPageResponse();
     if (request.method === "GET" && path === "/health") {
       return json({ ok: true, service: "tis", ...execution });
     }
@@ -95,6 +98,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "POST" && path === "/api/analysis/leveraged-divergence") {
       return json(withExecution(await divergenceRoute(env, asRecord(await readJson(request))), execution));
     }
+    if (request.method === "GET" && path === "/api/elliott") return json(withExecution(await elliottRoute(env, url), execution));
     if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
     if (request.method === "GET" && path === "/api/signals/stats") return json(withExecution(await signalStats(env), execution));
     if (request.method === "GET" && path === "/api/signals/recent") {
@@ -313,6 +317,33 @@ function armedBroker(env: RuntimeEnv, execution: ReturnType<typeof executionStat
   if (execution.tradingMode === "paper" && execution.tradeExecution) return createKiwoomBroker(env, "paper");
   if (execution.tradingMode === "live" && execution.liveTrading) return createKiwoomBroker(env, "live");
   return null;
+}
+
+const ELLIOTT_CHART_BARS = 520;
+
+// 엘리엇 파동 후보(보기 전용). 시세는 기존 일봉 캐시(6시간)를 쓰고, refresh=1일 때만 새로 받는다.
+async function elliottRoute(env: RuntimeEnv, url: URL) {
+  const symbol = String(url.searchParams.get("symbol") ?? "").trim().toUpperCase();
+  if (!/^[A-Z0-9.^=-]{1,16}$/.test(symbol)) return { symbol, quality: "UNMEASURED", missing: ["SYMBOL_REQUIRED"], bars: [], analysis: null, orderPlaced: false };
+  const daysRaw = Number(url.searchParams.get("days") ?? "400");
+  const days = Number.isFinite(daysRaw) ? Math.min(Math.max(Math.round(daysRaw), 90), 900) : 400;
+  const loaded = await loadDailyBars(env, symbol, { refresh: url.searchParams.get("refresh") === "1" });
+  const recent = loaded.bars.slice(-days);
+  const analysis = analyzeElliott(recent);
+  const offset = Math.max(recent.length - ELLIOTT_CHART_BARS, 0);
+  return {
+    symbol,
+    source: loaded.source,
+    asOf: loaded.asOf,
+    splitAdjusted: loaded.splitAdjusted,
+    quality: loaded.bars.length ? analysis.quality : "UNMEASURED",
+    missing: [...loaded.missing, ...analysis.missing],
+    days,
+    barOffset: offset,
+    bars: recent.slice(offset).map((bar) => [bar.date.slice(0, 10), bar.open, bar.high, bar.low, bar.close, bar.volume]),
+    analysis,
+    orderPlaced: false,
+  };
 }
 
 async function macroRoute(env: RuntimeEnv) {
