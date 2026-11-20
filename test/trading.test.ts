@@ -182,6 +182,10 @@ describe("dashboard", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
     expect(html).toContain("TIS 대시보드");
+    expect(html).toContain('href="#status"');
+    expect(html).toContain('href="#signals"');
+    expect(html).toContain('href="#journal"');
+    expect(html).toContain("position:sticky");
     expect(html).not.toContain("/api/trade/orders");
     expect(html).not.toContain("/api/trade/resume");
     expect(res.headers.get("content-security-policy")).toContain("connect-src 'self'");
