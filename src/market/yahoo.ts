@@ -1,4 +1,4 @@
-import { Cookie, Store, type SerializedCookie } from "tough-cookie";
+import { Cookie, Store, domainMatch, pathMatch, type SerializedCookie } from "tough-cookie";
 import YahooFinance from "yahoo-finance2";
 import { ExtendedCookieJar } from "yahoo-finance2/lib/cookieJar";
 import type { Bar } from "../analysis/bars.js";
@@ -9,7 +9,22 @@ type CookieKv = {
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 };
 
-class KvCookieStore extends Store {
+type StoreCallback<T> = (error: Error | null, result?: T) => void;
+
+/** tough-cookie는 저장소 메서드에 마지막 인자로 콜백을 넘기고 그 콜백만 기다린다. 콜백이 오면 반드시 한 번 부른다. */
+function settle<T>(work: Promise<T>, callback: unknown): Promise<T> {
+  if (typeof callback === "function") {
+    const cb = callback as StoreCallback<T>;
+    work.then(
+      (value) => cb(null, value),
+      (error: unknown) => cb(error instanceof Error ? error : new Error(String(error))),
+    );
+  }
+  return work;
+}
+
+// Grok 수정안(2026-11-20) 적용: 콜백 호출·도메인 필터·저장 실패 무시.
+export class KvCookieStore extends Store {
   override synchronous = false;
   private cookies: SerializedCookie[] = [];
 
@@ -21,60 +36,74 @@ class KvCookieStore extends Store {
   }
 
   async load(): Promise<void> {
-    const raw = await this.kv.get(this.key);
-    if (!raw) return;
     try {
-      const parsed = JSON.parse(raw) as SerializedCookie[];
-      if (Array.isArray(parsed)) this.cookies = parsed;
+      const raw = await this.kv.get(this.key);
+      const parsed = raw ? (JSON.parse(raw) as SerializedCookie[]) : [];
+      this.cookies = Array.isArray(parsed) ? parsed : [];
     } catch {
       this.cookies = [];
     }
   }
 
-  override async findCookie(domain: string | null, path: string | null, key: string | null): Promise<Cookie | undefined> {
-    const found = this.cookies.find((cookie) => cookie.domain === domain && cookie.path === path && cookie.key === key);
-    return found ? Cookie.fromJSON(found) : undefined;
-  }
-
-  override async findCookies(): Promise<Cookie[]> {
+  private parsed(): Cookie[] {
     return this.cookies.flatMap((cookie) => {
       const parsed = Cookie.fromJSON(cookie);
       return parsed ? [parsed] : [];
     });
   }
 
-  override async putCookie(cookie: Cookie): Promise<void> {
+  override findCookie(domain: string | null, path: string | null, key: string | null, callback?: unknown): Promise<Cookie | undefined> {
+    const found = this.parsed().find((cookie) => cookie.domain === domain && cookie.path === path && cookie.key === key);
+    return settle(Promise.resolve(found), callback);
+  }
+
+  override findCookies(domain: string | null, path: string | null, _allowSpecialUseDomain?: boolean, callback?: unknown): Promise<Cookie[]> {
+    const cb = typeof _allowSpecialUseDomain === "function" ? _allowSpecialUseDomain : callback;
+    const list = this.parsed().filter((cookie) => {
+      if (domain && cookie.domain && !domainMatch(domain, cookie.domain)) return false;
+      if (path && cookie.path && !pathMatch(path, cookie.path)) return false;
+      return true;
+    });
+    return settle(Promise.resolve(list), cb);
+  }
+
+  override putCookie(cookie: Cookie, callback?: unknown): Promise<void> {
     const json = cookie.toJSON();
     this.cookies = this.cookies.filter((item) => !(item.domain === json.domain && item.path === json.path && item.key === json.key));
     this.cookies.push(json);
-    await this.persist();
+    return settle(this.persist(), callback);
   }
 
-  override async updateCookie(_oldCookie: Cookie, newCookie: Cookie): Promise<void> {
-    await this.putCookie(newCookie);
+  override updateCookie(_oldCookie: Cookie, newCookie: Cookie, callback?: unknown): Promise<void> {
+    return this.putCookie(newCookie, callback);
   }
 
-  override async removeCookie(domain: string | null, path: string | null, key: string | null): Promise<void> {
+  override removeCookie(domain: string | null, path: string | null, key: string | null, callback?: unknown): Promise<void> {
     this.cookies = this.cookies.filter((item) => !(item.domain === domain && item.path === path && item.key === key));
-    await this.persist();
+    return settle(this.persist(), callback);
   }
 
-  override async removeCookies(domain: string, path: string | null): Promise<void> {
+  override removeCookies(domain: string, path: string | null, callback?: unknown): Promise<void> {
     this.cookies = this.cookies.filter((item) => item.domain !== domain || (path !== null && item.path !== path));
-    await this.persist();
+    return settle(this.persist(), callback);
   }
 
-  override async removeAllCookies(): Promise<void> {
+  override removeAllCookies(callback?: unknown): Promise<void> {
     this.cookies = [];
-    await this.persist();
+    return settle(this.persist(), callback);
   }
 
-  override async getAllCookies(): Promise<Cookie[]> {
-    return this.findCookies();
+  override getAllCookies(callback?: unknown): Promise<Cookie[]> {
+    return settle(Promise.resolve(this.parsed()), callback);
   }
 
+  /** 저장 실패는 쿠키 캐시만 건너뛴다. 시세 요청을 멈추지 않는다. */
   private async persist(): Promise<void> {
-    await this.kv.put(this.key, JSON.stringify(this.cookies), { expirationTtl: 60 * 60 * 24 * 7 });
+    try {
+      await this.kv.put(this.key, JSON.stringify(this.cookies), { expirationTtl: 60 * 60 * 24 * 7 });
+    } catch {
+      // ignore
+    }
   }
 }
 

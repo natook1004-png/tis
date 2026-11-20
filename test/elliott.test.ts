@@ -116,9 +116,10 @@ describe("elliott candidates", () => {
 });
 
 describe("elliott route", () => {
-  it("needs the read key", async () => {
-    const response = await handleRequest(new Request("https://tis.test/api/elliott?symbol=BTC-USD"), testEnv() as unknown as Env);
-    expect(response.status).toBe(401);
+  it("asks for a symbol instead of failing", async () => {
+    const response = await handleRequest(new Request("https://tis.test/api/elliott"), testEnv() as unknown as Env);
+    const body = (await response.json()) as { missing: string[] };
+    expect(body.missing).toContain("SYMBOL_REQUIRED");
   });
 
   it("serves cached bars with candidates and never places an order", async () => {

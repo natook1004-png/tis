@@ -6,7 +6,7 @@ import { calculateLegacyTisScore } from "./analysis/legacy-score.js";
 import { rulesDocument } from "./analysis/rules.js";
 import { backtest256Reversal, scan256Reversal } from "./analysis/reversal.js";
 import { indicatorsFromBars, scoreSurge, screenConditions } from "./analysis/surge.js";
-import { authorize, HttpError } from "./auth.js";
+import { authorize, HttpError, presentedKey } from "./auth.js";
 import { runtimeEnv, type RuntimeEnv } from "./env.js";
 import { asRecord, errorResponse, json, readJson, withExecution } from "./http.js";
 import { logError } from "./log.js";
@@ -43,6 +43,15 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (path.startsWith("/api/trade")) {
       await authorize(request, rawEnv, "trade");
       return await tradeRoute(request, env, path, execution, deps);
+    }
+    // 엘리엇 후보는 공개 시세 분석이라 키 없이 본다(소유자 결정 2026-11-20). 캐시를 건너뛰는 refresh=1만 읽기 키가 필요하다.
+    if (request.method === "GET" && path === "/api/elliott") {
+      let refresh = false;
+      if (url.searchParams.get("refresh") === "1" && presentedKey(request)) {
+        await authorize(request, rawEnv, "read");
+        refresh = true;
+      }
+      return json(withExecution(await elliottRoute(env, url, refresh), execution));
     }
     if (path.startsWith("/api/")) await authorize(request, rawEnv, "read");
     if (request.method === "GET" && path === "/api/tis5/rules") {
@@ -98,7 +107,6 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "POST" && path === "/api/analysis/leveraged-divergence") {
       return json(withExecution(await divergenceRoute(env, asRecord(await readJson(request))), execution));
     }
-    if (request.method === "GET" && path === "/api/elliott") return json(withExecution(await elliottRoute(env, url), execution));
     if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
     if (request.method === "GET" && path === "/api/signals/stats") return json(withExecution(await signalStats(env), execution));
     if (request.method === "GET" && path === "/api/signals/recent") {
@@ -322,12 +330,12 @@ function armedBroker(env: RuntimeEnv, execution: ReturnType<typeof executionStat
 const ELLIOTT_CHART_BARS = 520;
 
 // 엘리엇 파동 후보(보기 전용). 시세는 기존 일봉 캐시(6시간)를 쓰고, refresh=1일 때만 새로 받는다.
-async function elliottRoute(env: RuntimeEnv, url: URL) {
+async function elliottRoute(env: RuntimeEnv, url: URL, refresh: boolean) {
   const symbol = String(url.searchParams.get("symbol") ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9.^=-]{1,16}$/.test(symbol)) return { symbol, quality: "UNMEASURED", missing: ["SYMBOL_REQUIRED"], bars: [], analysis: null, orderPlaced: false };
   const daysRaw = Number(url.searchParams.get("days") ?? "400");
   const days = Number.isFinite(daysRaw) ? Math.min(Math.max(Math.round(daysRaw), 90), 900) : 400;
-  const loaded = await loadDailyBars(env, symbol, { refresh: url.searchParams.get("refresh") === "1" });
+  const loaded = await loadDailyBars(env, symbol, { refresh });
   const recent = loaded.bars.slice(-days);
   const analysis = analyzeElliott(recent);
   const offset = Math.max(recent.length - ELLIOTT_CHART_BARS, 0);
