@@ -76,7 +76,7 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
     await remember("blocked", null);
     return { ...base, status: "blocked", reasons: [session.reason] };
   }
-  if (!env.KIWOOM_APPKEY || !env.KIWOOM_SECRETKEY || !env.KIWOOM_ACCOUNT_NO) {
+  if market === "CRYPTO" ? env.TRADING_MODE === "live" && (!(env as Record<string, string | undefined>).MEXC_API_KEY || !(env as Record<string, string | undefined>).MEXC_SECRET_KEY) : (!env.KIWOOM_APPKEY || !env.KIWOOM_SECRETKEY || !env.KIWOOM_ACCOUNT_NO) {
     await remember("blocked", null);
     return { ...base, status: "blocked", reasons: ["BROKER_SECRETS_MISSING"] };
   }
@@ -125,7 +125,7 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
         quantity: request.quantity,
         orderType: request.orderType,
         price: request.price,
-        exchange: request.exchange ?? (market === "KR" ? "KRX" : env.STRATEGY_US_EXCHANGE || "NASDAQ"),
+        exchange: request.exchange ?? (market === "CRYPTO" ? "MEXC" : market === "KR" ? "KRX" : env.STRATEGY_US_EXCHANGE || "NASDAQ"),
       });
       await writeIdempotency(env, idempotencyKey, { status: "sent", orderId: placed.orderId, at: new Date().toISOString() });
       await writeAudit(env, auditFrom(request, execution.tradingMode, true, "sent", [], decision.notional, placed.orderId, currency));
