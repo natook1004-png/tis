@@ -24,3 +24,6 @@
 - 타입 검사: `npm run typecheck` (`wrangler types && tsc --noEmit`)
 - 단위 테스트: `npm run test` (`vitest run`)
 - 수동 확인이 필요한 Worker 바인딩(`wrangler.jsonc`)·트레이딩 게이트 조건은 체크리스트로 제시합니다.
+
+## 공통 스킬 (2026-11-23)
+작업 전에 `.claude/skills/INDEX.md`에서 맞는 스킬을 찾아 읽습니다. AI끼리 일을 주고받을 때는 `.claude/skills/agent-handoff/SKILL.md` 형식을 씁니다. 원본은 younghak-ai 저장소 `skills/`입니다.
