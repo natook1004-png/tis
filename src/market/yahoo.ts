@@ -110,6 +110,8 @@ export class KvCookieStore extends Store {
 export function yahooSymbol(symbol: string): string | null {
   const upper = symbol.trim().toUpperCase();
   if (/^\d{6}$/.test(upper)) return null;
+  const pair = /^([A-Z0-9]{2,10})(USDT|USDC)$/.exec(upper); // 코인 거래쌍 BTCUSDT → 야후 BTC-USD
+  if (pair) return `${pair[1]}-USD`;
   if (/^[A-Z0-9.^=-]{1,16}$/.test(upper)) return upper;
   return null;
 }

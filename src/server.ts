@@ -12,6 +12,7 @@ import { asRecord, errorResponse, json, readJson, withExecution } from "./http.j
 import { logError } from "./log.js";
 import { loadDailyBars } from "./market/router.js";
 import { createKiwoomBroker } from "./trading/kiwoom.js";
+import { createCryptoPaperBroker, routeCryptoPaper } from "./trading/crypto-paper.js";
 import { marketOfSymbol } from "./trading/hours.js";
 import { divergenceAutoTradeEnabled, executionState } from "./trading/mode.js";
 import { listAudit, readHalt } from "./trading/store.js";
@@ -322,7 +323,7 @@ function orderFromBody(body: Record<string, unknown>): OrderRequest {
 }
 
 function armedBroker(env: RuntimeEnv, execution: ReturnType<typeof executionState>): Broker | null {
-  if (execution.tradingMode === "paper" && execution.tradeExecution) return createKiwoomBroker(env, "paper");
+  if (execution.tradingMode === "paper" && execution.tradeExecution) return routeCryptoPaper(createKiwoomBroker(env, "paper"), createCryptoPaperBroker(env.TIS_CACHE));
   if (execution.tradingMode === "live" && execution.liveTrading) return createKiwoomBroker(env, "live");
   return null;
 }
