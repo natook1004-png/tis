@@ -21,21 +21,21 @@
   // Re-enabling auto-trading later means adding "*/15 * * * 1-5" back. The Cloudflare free
   // plan allows 5 cron triggers per account (dogubox 1, younghak-ai 3, tis 1).
   "triggers": {
-    "crons": ["30 22 * * 1-5"]
+    "crons": ["*/15 * * * *"]
   },
   "vars": {
-    "TRADING_MODE": "off",
-    "TRADING_HALT": "true",
-    "STRATEGY_ENABLED": "false",
-    "STRATEGY_256": "false",
+    "TRADING_MODE": "paper",
+    "TRADING_HALT": "false",
+    "STRATEGY_ENABLED": "true",
+    "STRATEGY_256": "true",
     "STRATEGY_ALPHA": "false",
     "STRATEGY_DIVERGENCE": "false",
     "STRATEGY_DIVERGENCE_SIDE": "",
-    "STRATEGY_SYMBOLS": "",
-    "STRATEGY_ORDER_QTY": "1",
+    "STRATEGY_SYMBOLS": "BTCUSDT,ETHUSDT",
+    "STRATEGY_ORDER_QTY": "0.001",
     "STRATEGY_ORDER_TYPE": "limit",
-    "STRATEGY_US_EXCHANGE": "NASDAQ",
-    "TICKER_ALLOWLIST": "",
+    "STRATEGY_US_EXCHANGE": "MEXC",
+    "TICKER_ALLOWLIST": "BTCUSDT,ETHUSDT",
     "RISK_MAX_ORDER_KRW": "1000000",
     "RISK_MAX_ORDER_USD": "1000",
     "RISK_MAX_DAILY_BUY_KRW": "3000000",
