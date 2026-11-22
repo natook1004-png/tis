@@ -1,6 +1,6 @@
 import type { Quality } from "../number.js";
 
-export type Market = "KR" | "US";
+export type Market = "KR" | "US" | "CRYPTO";
 
 const KR_HOLIDAYS = new Set([
   "2026-01-01",
@@ -71,10 +71,12 @@ export type SessionStatus = {
 export function marketOfSymbol(symbol: string): Market {
   const upper = symbol.trim().toUpperCase();
   if (/^\d{6}(\.(KS|KQ))?$/.test(upper)) return "KR";
+  if (/^[A-Z0-9]{2,12}(USDT|USDC)$/.test(upper)) return "CRYPTO";
   return "US";
 }
 
 export function sessionStatus(market: Market, now: Date): SessionStatus {
+if (market === "CRYPTO") return { market, open: true, sessionDate: now.toISOString().slice(0, 10), quality: "MEASURED", reason: "OPEN_24_7" };
   const timeZone = market === "KR" ? "Asia/Seoul" : "America/New_York";
   const parts = zonedParts(now, timeZone);
   const sessionDate = `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
