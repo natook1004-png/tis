@@ -76,7 +76,13 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
     await remember("blocked", null);
     return { ...base, status: "blocked", reasons: [session.reason] };
   }
-  if market === "CRYPTO" ? env.TRADING_MODE === "live" && (!(env as Record<string, string | undefined>).MEXC_API_KEY || !(env as Record<string, string | undefined>).MEXC_SECRET_KEY) : (!env.KIWOOM_APPKEY || !env.KIWOOM_SECRETKEY || !env.KIWOOM_ACCOUNT_NO) {
+  // 코인은 모의매매만 지원한다(실거래 MEXC 연결 없음 — 소유자 결정·검토 뒤 별도 작업). 실거래 모드의 코인 주문은 막는다.
+  if (market === "CRYPTO" && execution.tradingMode !== "paper") {
+    await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", ["CRYPTO_PAPER_ONLY"], null, null, currency));
+    await remember("blocked", null);
+    return { ...base, status: "blocked", reasons: ["CRYPTO_PAPER_ONLY"] };
+  }
+  if (market !== "CRYPTO" && (!env.KIWOOM_APPKEY || !env.KIWOOM_SECRETKEY || !env.KIWOOM_ACCOUNT_NO)) {
     await remember("blocked", null);
     return { ...base, status: "blocked", reasons: ["BROKER_SECRETS_MISSING"] };
   }

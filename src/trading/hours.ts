@@ -76,7 +76,7 @@ export function marketOfSymbol(symbol: string): Market {
 }
 
 export function sessionStatus(market: Market, now: Date): SessionStatus {
-if (market === "CRYPTO") return { market, open: true, sessionDate: now.toISOString().slice(0, 10), quality: "MEASURED", reason: "OPEN_24_7" };
+  if (market === "CRYPTO") return { market, open: true, sessionDate: now.toISOString().slice(0, 10), quality: "MEASURED", reason: "OPEN_24_7" };
   const timeZone = market === "KR" ? "Asia/Seoul" : "America/New_York";
   const parts = zonedParts(now, timeZone);
   const sessionDate = `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
