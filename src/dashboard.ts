@@ -5,50 +5,53 @@ export const DASHBOARD_HTML = `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#f3f5f8">
+<meta name="theme-color" content="#090b10">
 <meta name="color-scheme" content="light dark">
 <title>TIS 대시보드</title>
 <script>
 (function(){
   try{
     var t=localStorage.getItem("tisTheme");
-    if(t!=="light"&&t!=="dark") t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+    if(t!=="light"&&t!=="dark") t="dark";
     document.documentElement.setAttribute("data-theme", t);
   }catch(e){}
 })();
 </script>
 <style>
-:root{
-  color-scheme:light;
-  --canvas:#e8edf2; --surface:#ffffff; --surface-2:#eef2f6; --surface-3:#e4ebf2; --zebra:#f7f9fb;
-  --ink:#15202b; --muted:#3e5163; --line:#d5dee8; --line-strong:#c3ceda;
-  --accent:#0f6e68; --accent-ink:#ffffff; --accent-hover:#0c5c57; --accent-soft:#e5f4f2;
-  --on:#067647; --on-bg:#e5f6ee; --off:#9f1d1d; --off-bg:#fdeceb;
-  --mid:#8a5a00; --mid-bg:#fff4d6; --info:#1849a9; --info-bg:#e7efff;
-  --live:#9a3412; --live-bg:#ffefe6;
-  --up:#b42318; --up-bg:#fdeceb; --dn:#1d4f91; --dn-bg:#e7efff;
-  --sidebar:#172033; --sidebar-ink:#e7eef6; --sidebar-muted:#c5d0dc; --sidebar-active:#24344c; --sidebar-line:#2c3d56; --side-accent:#5eead4;
-  --row-hover:#e5f3f1; --focus:#0f6e68; --shadow:0 8px 24px rgba(16,24,40,.08);
-  --fs-2xs:11px; --fs-xs:12px; --fs-sm:13px; --fs:14px; --fs-md:16px; --fs-lg:18px; --fs-xl:22px;
+:root,html[data-theme="dark"]{
+  color-scheme:dark;
+  --canvas:#090b10; --surface:#12151c; --surface-2:#181c25; --surface-3:#232833; --zebra:#151922;
+  --ink:#f3f0e8; --muted:#a39e94; --line:rgba(243,240,232,.1); --line-strong:rgba(243,240,232,.18);
+  --accent:#d6b07a; --accent-ink:#1a140c; --accent-hover:#e4c89a; --accent-soft:rgba(214,176,122,.16);
+  --on:#8fd0a8; --on-bg:rgba(143,208,168,.14); --off:#f0a8a0; --off-bg:rgba(240,168,160,.14);
+  --mid:#e4c98a; --mid-bg:rgba(228,201,138,.14); --info:#b9c7dc; --info-bg:rgba(185,199,220,.12);
+  --live:#f0c2a4; --live-bg:rgba(240,194,164,.14);
+  --up:#f07167; --up-bg:rgba(240,113,103,.16); --dn:#7eb0e0; --dn-bg:rgba(126,176,224,.16);
+  --sidebar:#07090d; --sidebar-ink:#f3f0e8; --sidebar-muted:#b7b1a6; --sidebar-active:rgba(214,176,122,.14); --sidebar-line:rgba(243,240,232,.08); --side-accent:#d6b07a;
+  --row-hover:rgba(214,176,122,.08); --focus:#d6b07a;
+  --elev:0 1px 0 rgba(255,255,255,.04) inset, 0 12px 32px rgba(0,0,0,.35);
+  --fs-2xs:11px; --fs-xs:12px; --fs-sm:13px; --fs:14px; --fs-md:16px; --fs-lg:20px; --fs-xl:28px;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
-  --sidebar-w:232px; --topbar:56px; --radius:8px;
+  --sidebar-w:240px; --topbar:56px; --radius:12px;
   --font:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR","NanumGothic",sans-serif;
   --mono:ui-monospace,SFMono-Regular,"NanumGothicCoding",Consolas,monospace;
 }
-html[data-theme="dark"]{
-  color-scheme:dark;
-  --canvas:#0d131b; --surface:#141c27; --surface-2:#1c2836; --surface-3:#243244; --zebra:#182230;
-  --ink:#e8eef5; --muted:#b7c4d2; --line:#2e3d50; --line-strong:#3d5168;
-  --accent:#8eefe0; --accent-ink:#062824; --accent-hover:#b6fff2; --accent-soft:#14332f;
-  --on:#7ddeb4; --on-bg:#123528; --off:#ffb4ad; --off-bg:#3d1c1a;
-  --mid:#f3d48a; --mid-bg:#3a3118; --info:#c5d7ff; --info-bg:#1a2c4a;
-  --live:#ffc7a8; --live-bg:#3d2418;
-  --up:#ffb4ad; --up-bg:#3d1c1a; --dn:#c5d7ff; --dn-bg:#1a2c4a;
-  --sidebar:#0b1118; --sidebar-ink:#e7eef6; --sidebar-muted:#c5d0dc; --sidebar-active:#1b2940; --sidebar-line:#243246;
-  --row-hover:#1c3332; --focus:#8eefe0; --shadow:0 8px 24px rgba(0,0,0,.35);
+html[data-theme="light"]{
+  color-scheme:light;
+  --canvas:#f3f1ec; --surface:#fffcf8; --surface-2:#f7f4ee; --surface-3:#efeae2; --zebra:#fbf9f5;
+  --ink:#1c1915; --muted:#5e584f; --line:#e5dfd4; --line-strong:#d4cdc0;
+  --accent:#8d6830; --accent-ink:#fffaf3; --accent-hover:#74541f; --accent-soft:#f4ead8;
+  --on:#1f7a4d; --on-bg:#e7f6ee; --off:#9d2f28; --off-bg:#fdeceb;
+  --mid:#8a6420; --mid-bg:#fff4d8; --info:#1d4f86; --info-bg:#e8f0fa;
+  --live:#8d4b22; --live-bg:#ffefe4;
+  --up:#b4332a; --up-bg:#fdeceb; --dn:#1e4f86; --dn-bg:#e8f0fa;
+  --sidebar:#14110e; --sidebar-ink:#f6f1e8; --sidebar-muted:#c9bfb2; --sidebar-active:rgba(214,176,122,.16); --sidebar-line:rgba(255,250,243,.08); --side-accent:#d6b07a;
+  --row-hover:#f6f0e4; --focus:#8d6830;
+  --elev:0 1px 2px rgba(28,25,21,.05), 0 10px 28px rgba(28,25,21,.06);
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--canvas);color:var(--ink)}
+html{scroll-padding-top:88px}
 body{font-family:var(--font);font-size:var(--fs);line-height:1.5;min-width:320px}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -66,7 +69,7 @@ a{color:var(--accent);text-decoration:none}
 .sidebar{position:sticky;top:0;height:100vh;height:100dvh;background:var(--sidebar);color:var(--sidebar-ink);display:flex;flex-direction:column;z-index:40;border-right:1px solid var(--sidebar-line);overflow:auto}
 .brand{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 12px 10px}
 .brand-id{display:flex;align-items:center;gap:10px;min-width:0}
-.logo{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:#0f766e;color:#fff;font-weight:700;flex:0 0 auto}
+.logo{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#f0ddb4,#b88945);color:#1a140c;font-weight:700;flex:0 0 auto;box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
 .brand-text{display:flex;flex-direction:column;line-height:1.15;min-width:0}
 .brand-text strong{font-size:15px;letter-spacing:.06em;color:#fff}
 .brand-text small{color:var(--sidebar-muted);font-size:var(--fs-xs)}
@@ -74,14 +77,14 @@ a{color:var(--accent);text-decoration:none}
 .sidebar a{display:flex;align-items:center;gap:10px;margin:2px 8px;padding:8px 10px;min-height:40px;border-radius:6px;color:var(--sidebar-ink);text-decoration:none;font-size:var(--fs);font-weight:600}
 .sidebar a svg{flex:0 0 auto;opacity:.86}
 .sidebar a:hover{background:rgba(255,255,255,.06)}
-.sidebar a.active{background:#2c4266;color:#fff;box-shadow:inset 3px 0 0 var(--side-accent)}
+.sidebar a.active{background:var(--sidebar-active);color:#fff;box-shadow:inset 3px 0 0 var(--side-accent)}
 .sidebar a.active svg{opacity:1}
 .side-foot{margin-top:auto;padding:14px 16px 16px;color:var(--sidebar-muted);font-size:var(--fs-xs);border-top:1px solid var(--sidebar-line)}
 .side-foot strong{display:block;color:var(--sidebar-ink);font-size:var(--fs-sm);margin-bottom:4px}
 .side-foot p{margin:0}
 button.drawer-close{display:none}
 .shell{min-width:0;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
-.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:var(--topbar);padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:var(--topbar);padding:8px 16px;background:color-mix(in srgb,var(--surface) 86%,transparent);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
 .crumb{flex:0 1 auto;min-width:0}
 .eyebrow{margin:0;font-size:var(--fs-2xs);font-weight:700;color:var(--muted)}
 .topbar h1{margin:0;font-size:var(--fs-md);font-weight:700;line-height:1.25;white-space:nowrap}
@@ -95,13 +98,15 @@ main{width:100%;padding:20px 20px 40px;min-width:0}
 .banner.info{background:var(--info-bg);color:var(--ink)}
 .banner.err{background:var(--off-bg);color:var(--ink)}
 .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;min-width:0;min-height:96px}
-.kpi-k{margin:0;font-size:var(--fs-xs);font-weight:700;color:var(--muted)}
-.kpi-v{margin-top:6px;font-size:var(--fs-xl);font-weight:700;letter-spacing:-.02em;line-height:1.2;min-height:28px}
-.kpi-s{margin:4px 0 0;font-size:var(--fs-xs);color:var(--muted)}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 14px 12px;min-width:0;min-height:108px;box-shadow:var(--elev)}
+.kpi-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.kpi-k{margin:0;font-size:var(--fs-xs);font-weight:600;color:var(--muted)}
+.kpi-v{margin-top:8px;font-size:var(--fs-xl);font-weight:600;letter-spacing:-.03em;line-height:1.15;min-height:32px}
+.kpi-s{margin:6px 0 0;font-size:var(--fs-xs);color:var(--muted)}
+.spark{color:var(--accent);display:block;flex:0 0 auto}
 .block{scroll-margin-top:108px}
 .block+.block{margin-top:20px}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);margin-top:16px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);margin-top:16px;box-shadow:var(--elev)}
 .panel-h{padding:12px 14px;border-bottom:1px solid var(--line)}
 .panel-h h2{margin:0;font-size:15px;font-weight:700}
 .panel-h p{margin:4px 0 0;color:var(--muted);font-size:var(--fs-sm);max-width:85ch}
@@ -133,7 +138,7 @@ th[aria-sort="ascending"] .caret,th[aria-sort="descending"] .caret{color:var(--a
 .empty{margin:12px;padding:28px 16px;text-align:center;border:1px dashed var(--line-strong);border-radius:var(--radius);background:var(--surface-2)}
 .empty strong{display:block;margin-bottom:4px}
 .empty p{margin:0;color:var(--muted);font-size:var(--fs-sm)}
-.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:999px;font-size:var(--fs-xs);font-weight:700;line-height:1.45;white-space:nowrap;border:1px solid transparent}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:var(--fs-xs);font-weight:650;line-height:1.4;white-space:nowrap;border:1px solid transparent;letter-spacing:.01em}
 .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
 .badge-on{color:var(--on);background:var(--on-bg)}
 .badge-off{color:var(--off);background:var(--off-bg)}
@@ -165,14 +170,42 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
 .foot{margin:28px 0 0;color:var(--muted);font-size:var(--fs-xs)}
 .backdrop{display:none;position:fixed;inset:0;border:0;padding:0;background:rgba(15,23,32,.48);z-index:45}
 .tabbar{display:none}
-.tabbar a,.tabbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:6px 2px;background:transparent;border:0;color:var(--muted);text-decoration:none;font-size:var(--fs-2xs);font-weight:600}
-.tabbar a.active{color:var(--accent)}
+.tabbar a,.tabbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:62px;padding:8px 2px 6px;background:transparent;border:0;color:var(--muted);text-decoration:none;font-size:var(--fs-2xs);font-weight:600;position:relative}
+.tabbar a.active,.tabbar a.active svg{color:var(--accent)}
+.tabbar a.active::before{content:"";position:absolute;top:5px;width:18px;height:2px;border-radius:2px;background:var(--accent)}
 .tabbar svg{display:block}
+.charts{display:grid;grid-template-columns:1fr;gap:16px;margin-top:16px}
+.chart{display:block;width:100%;height:auto}
+.chart text{fill:var(--muted);font-size:11px;font-family:var(--font)}
+.donut-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.donut-row svg{width:min(180px,46vw);flex:0 0 auto}
+.legend{list-style:none;margin:0;padding:0;display:grid;gap:6px;min-width:0;flex:1}
+.legend li{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:var(--fs-xs)}
+.swatch{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px}
+.cards-only{display:none}
+.mcard{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface-2)}
+.mcard-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.mcard-top strong{font-size:var(--fs);min-width:0}
+.mcard dl{margin:0;display:grid;gap:6px}
+.mcard dl div{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.mcard dt{color:var(--muted);font-size:var(--fs-xs);flex:0 0 38%}
+.mcard dd{margin:0;text-align:right;font-size:var(--fs-sm);min-width:0}
+.skel{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--surface-3),var(--surface-2),var(--surface-3));background-size:200% 100%;animation:tis-skel 1.2s ease infinite}
+.skel.lg{height:22px;margin-top:10px;width:55%}
+.skel.short{width:40%;margin-top:8px}
+.skel-chart{display:grid;gap:10px;padding:16px 4px 8px}
+.skel-chart .skel{height:16px}
+.skel-card{display:grid;align-content:start}
+@keyframes tis-skel{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.panel,.kpi,.mcard,.badge,.btn,.sidebar a,.tabbar a,.tabbar button,.topbar{transition:background-color .2s ease,color .2s ease,border-color .2s ease,box-shadow .2s ease}
 @media(min-width:768px){
   input{font-size:14px}
   .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
   .block{scroll-margin-top:72px}
   .backdrop{display:none !important}
+}
+@media(min-width:900px){
+  .charts{grid-template-columns:1fr 1fr}
 }
 @media(min-width:1200px){
   .tools{grid-template-columns:1fr 1fr}
@@ -200,15 +233,23 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
   #themeBtn{order:3}
   .top-status{order:4;flex-basis:100%;justify-content:flex-start}
   .asof{order:5;flex-basis:100%}
-  .kpi{min-height:0;padding:10px 12px}
-  .kpi-v{font-size:20px}
+  .kpi{min-height:0}
   .kpis{gap:8px}
   .panel{margin-top:12px}
-  main{padding:12px 12px 88px}
-  .tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:35;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  .eyebrow{display:none}
+  .top-status{flex-wrap:wrap;overflow:visible}
+  .kpi{padding:10px}
+  .kpi-v{font-size:20px;margin-top:4px}
+  .kpi-s{margin-top:2px}
+  .spark{width:56px;height:22px}
+  main{padding:12px 12px 96px}
+  .table-scroll,.scroll-hint{display:none !important}
+  .cards-only{display:grid;gap:10px;padding:10px 12px 14px}
+  .tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:35;background:color-mix(in srgb,var(--surface) 88%,transparent);border-top:1px solid var(--line);backdrop-filter:blur(18px);padding-bottom:env(safe-area-inset-bottom)}
+  .btn,.icon-btn,.th-btn{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){
-  .sidebar{transition:none}
+  .sidebar,.panel,.kpi,.mcard,.badge,.btn,.sidebar a,.tabbar a,.tabbar button,.topbar,.skel{transition:none;animation:none}
 }
 </style></head><body>
 <a class="skip" href="#main">본문으로</a>
@@ -254,7 +295,7 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
   <div class="crumb"><p class="eyebrow">TIS</p><h1 id="pageTitle">운영 현황</h1></div>
   <div class="top-status" id="st" aria-live="polite">서버 확인 중…</div>
   <p class="asof num" id="asOf">최근 기록 확인 중</p>
-  <button type="button" class="btn sub" id="themeBtn">다크</button>
+  <button type="button" class="btn sub" id="themeBtn">라이트</button>
   <div class="loadbar" id="loadBar" hidden></div>
 </header>
 <main id="main">
@@ -262,6 +303,12 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
 <div id="errBanner" class="banner err" role="alert" hidden><div><strong>불러오지 못함</strong><p id="errText"></p></div><button type="button" class="btn sub" id="retryBtn">다시 시도</button></div>
 <section class="block" id="status">
   <div class="kpis" id="kpis" aria-live="polite"></div>
+  <div class="charts">
+    <article class="panel"><div class="panel-h"><h2>실현손익 누적</h2><p id="pnlNote">측정된 실현손익만 이어서 그립니다. 없는 값은 0이 아닙니다.</p></div><div class="panel-b" id="pnlChart"></div></article>
+    <article class="panel"><div class="panel-h"><h2>신호 점수</h2><p id="scoreNote">점수가 있는 신호만 표시합니다.</p></div><div class="panel-b" id="scoreChart"></div></article>
+    <article class="panel"><div class="panel-h"><h2 id="allocTitle">기록된 체결금액</h2><p id="allocNote">가격과 수량이 모두 있는 기록만 나눕니다.</p></div><div class="panel-b" id="allocChart"></div></article>
+    <article class="panel"><div class="panel-h"><h2>종목별 점수</h2><p>같은 종목도 신호마다 따로 둡니다.</p></div><div class="panel-b" id="barChart"></div></article>
+  </div>
   <div class="panel">
     <div class="panel-h"><h2>매크로 국면</h2><p id="regimeText">읽기 키를 저장하면 매크로 국면을 불러옵니다.</p></div>
     <div class="panel-b flush" id="macroTable"></div>
@@ -343,7 +390,7 @@ var NAMES={vix:"VIX",us10y2y:"미국 10년-2년",hySpread:"하이일드 스프�
 var REG={"risk-on":"위험선호","risk-off":"위험회피",neutral:"중립",UNMEASURED:"미측정"};
 var SIG={REVERSAL_WATCH:"256 관찰",TIS5_SCORE:"TIS5 점수"};
 var TITLES={status:"운영 현황",signals:"신호",journal:"매매일지",tools:"분석 도구"};
-var cache={macro:null,hitStats:null,signals:[],journalStats:null,loading:false};
+var cache={macro:null,hitStats:null,signals:[],trades:[],journalStats:null,exposure:null,loading:false};
 var stamp={signal:null,journal:null};
 var tableData={};
 var tableSort={};
@@ -361,12 +408,27 @@ function fmtWhen(v){if(v==null||v==="")return "";var s=String(v);if(/^\\d{4}-\\d
 function noteStamp(field,value){var n=timeValue(value);var cur=timeValue(stamp[field]);if(!isNaN(n)&&(isNaN(cur)||n>=cur))stamp[field]=value;}
 function refreshAsOf(){var best=null,bestV=NaN;["signal","journal"].forEach(function(k){var n=timeValue(stamp[k]);if(!isNaN(n)&&(isNaN(bestV)||n>bestV)){bestV=n;best=stamp[k];}});$("asOf").textContent=best?("최근 기록 "+fmtWhen(best)):"최근 기록 없음";}
 function key(){try{return sessionStorage.getItem("tisReadKey")||"";}catch(e){return "";}}
-function kpi(label,valueHtml,subHtml){return '<article class="kpi"><p class="kpi-k">'+esc(label)+'</p><div class="kpi-v">'+valueHtml+'</div><p class="kpi-s">'+subHtml+'</p></article>';}
+function kpi(label,valueHtml,subHtml,sparkSvg){return '<article class="kpi"><div class="kpi-top"><p class="kpi-k">'+esc(label)+'</p>'+(sparkSvg||"")+'</div><div class="kpi-v">'+valueHtml+'</div><p class="kpi-s">'+subHtml+'</p></article>';}
+function skelKpi(){return '<article class="kpi skel-card" aria-hidden="true"><span class="skel"></span><span class="skel lg"></span><span class="skel short"></span></article>';}
+function emptyChart(title,body){return '<div class="empty" role="status"><strong>'+esc(title)+'</strong><p>'+esc(body)+'</p></div>';}
+function finiteList(list){return (list||[]).filter(function(v){return typeof v==="number"&&isFinite(v);});}
+function spark(vals){var nums=finiteList(vals);if(nums.length<2)return "";var mn=Math.min.apply(null,nums),mx=Math.max.apply(null,nums),w=76,h=28,pad=2;var pts=nums.map(function(v,i){var x=pad+(i/(nums.length-1))*(w-pad*2);var y=mx===mn?h/2:pad+(1-(v-mn)/(mx-mn))*(h-pad*2);return x.toFixed(1)+","+y.toFixed(1);}).join(" ");return '<svg class="spark" viewBox="0 0 '+w+' '+h+'" width="76" height="28" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke" points="'+pts+'"/></svg>';}
+function areaChart(series,tone){if(!series||series.length<2)return emptyChart("선을 그릴 점이 부족합니다","측정된 값이 2개 이상일 때만 그립니다. 없는 값은 0으로 넣지 않습니다.");var w=360,h=176,pl=46,pr=12,pt=14,pb=28;var ys=series.map(function(p){return p.y;});var mn=Math.min.apply(null,ys),mx=Math.max.apply(null,ys);if(mn===mx){mn-=1;mx+=1;}function X(i){return pl+i/(series.length-1)*(w-pl-pr);}function Y(v){return pt+(1-(v-mn)/(mx-mn))*(h-pt-pb);}var line=series.map(function(p,i){return X(i).toFixed(1)+","+Y(p.y).toFixed(1);}).join(" ");var area=line+" "+X(series.length-1).toFixed(1)+","+(h-pb)+" "+X(0).toFixed(1)+","+(h-pb);var step=Math.max(1,Math.ceil(series.length/4));var labels="";series.forEach(function(p,i){if(i%step&&i!==series.length-1)return;labels+='<text x="'+X(i).toFixed(1)+'" y="'+(h-8)+'" text-anchor="middle">'+esc(p.label)+'</text>';});var stroke=tone==="pnl"?(series[series.length-1].y>=0?"var(--up)":"var(--dn)"):"var(--accent)";return '<svg class="chart" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+esc(num(mx,1)+" ~ "+num(mn,1))+'"><text x="'+(pl-6)+'" y="'+(pt+4)+'" text-anchor="end">'+esc(num(mx,1))+'</text><text x="'+(pl-6)+'" y="'+(h-pb)+'" text-anchor="end">'+esc(num(mn,1))+'</text><polygon points="'+area+'" fill="'+stroke+'" opacity="0.16"></polygon><polyline points="'+line+'" fill="none" stroke="'+stroke+'" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"></polyline>'+labels+'</svg>';}
+function hbar(items){if(!items.length)return emptyChart("점수가 없습니다","측정된 신호 점수가 없습니다.");var row=34,h=items.length*row+12,w=360,max=0;items.forEach(function(it){if(Math.abs(it.value)>max)max=Math.abs(it.value);});if(!(max>0))max=1;var html="";items.forEach(function(it,i){var y=10+i*row;var bw=Math.max(2,Math.abs(it.value)/max*180);html+='<text x="0" y="'+(y+14)+'">'+esc(it.label)+'</text><rect x="128" y="'+(y+2)+'" width="'+bw.toFixed(1)+'" height="14" rx="4" fill="var(--accent)"></rect><text x="'+(134+bw).toFixed(1)+'" y="'+(y+14)+'">'+esc(num(it.value,0))+'</text>';});return '<svg class="chart" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="종목별 점수">'+html+'</svg>';}
+var DONUT=["#d6b07a","#8d9aab","#c47c6a","#6f8f9a","#b7a48a","#7e6b58"];
+function donutArc(cx,cy,r,ir,a0,a1){var large=a1-a0>Math.PI?1:0;function pt(a,rad){return (cx+Math.cos(a)*rad).toFixed(2)+" "+(cy+Math.sin(a)*rad).toFixed(2);}return "M "+pt(a0,r)+" A "+r+" "+r+" 0 "+large+" 1 "+pt(a1,r)+" L "+pt(a1,ir)+" A "+ir+" "+ir+" 0 "+large+" 0 "+pt(a0,ir)+" Z";}
+function donut(slices){var total=0;slices.forEach(function(s){total+=s.value;});if(!slices.length||!(total>0))return emptyChart("나눌 금액이 없습니다","금액이 측정된 항목이 없습니다.");var cx=90,cy=90,r=68,ir=42,ang=-Math.PI/2,paths="";if(slices.length===1){paths='<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="'+DONUT[0]+'"></circle><circle cx="'+cx+'" cy="'+cy+'" r="'+ir+'" fill="var(--surface)"></circle>';}else{slices.forEach(function(s,i){var a=s.value/total*Math.PI*2;var end=ang+Math.max(a,0.001);paths+='<path d="'+donutArc(cx,cy,r,ir,ang,end)+'" fill="'+DONUT[i%DONUT.length]+'"><title>'+esc(s.label)+" "+esc(num(s.value,1))+'</title></path>';ang=end;});}var legend=slices.map(function(s,i){var pct=s.value/total*100;return '<li><span><i class="swatch" style="background:'+DONUT[i%DONUT.length]+'"></i>'+esc(s.label)+'</span><span class="num">'+esc(num(pct,1))+'%</span></li>';}).join("");return '<div class="donut-row"><svg class="chart" viewBox="0 0 180 180" role="img" aria-label="금액 구성">'+paths+'</svg><ul class="legend">'+legend+'</ul></div>';}
+function shortWhen(v){var s=fmtWhen(v);return s.length>=10?s.slice(5,10):s;}
+function pnlSeries(){var rows=(cache.trades||[]).filter(function(t){return asNum(t.realizedPnl)!==null;}).slice().sort(function(a,b){return timeValue(a.time)-timeValue(b.time);});var cum=0;return rows.map(function(t){cum+=asNum(t.realizedPnl);return {label:shortWhen(t.time),y:cum};});}
+function scoreSeries(){return (cache.signals||[]).filter(function(s){return asNum(s.score)!==null;}).slice().sort(function(a,b){return timeValue(a.date)-timeValue(b.date);}).map(function(s){return {label:shortWhen(s.date),y:asNum(s.score),ticker:s.ticker};});}
+function allocModel(){if(cache.exposure){var slices=[];cache.exposure.forEach(function(g){var v=asNum(g.grossExposureKrw);if(v===null)v=asNum(g.netExposureKrw);if(v===null)return;v=Math.abs(v);if(!(v>0))return;slices.push({label:String(g.underlyingSymbol||"기초자산"),value:v});});return {title:"기초자산 노출",note:"계산된 노출 중 금액이 있는 항목만 나눕니다.",slices:slices};}var buckets={},order=[];(cache.trades||[]).forEach(function(t){var p=asNum(t.price),q=asNum(t.quantity);if(p===null||q===null)return;var v=Math.abs(p*q);if(!(v>0))return;if(buckets[t.ticker]==null){buckets[t.ticker]=0;order.push(t.ticker);}buckets[t.ticker]+=v;});return {title:"기록된 체결금액",note:"가격과 수량이 모두 있는 기록만 나눕니다. 실제 잔고가 아닙니다.",slices:order.map(function(k){return {label:k,value:buckets[k]};})};}
+function renderCharts(){if(!$("pnlChart"))return;if(cache.loading){["pnlChart","scoreChart","allocChart","barChart"].forEach(function(id){$(id).innerHTML='<div class="skel-chart" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel short"></span></div>';});return;}var pnl=pnlSeries();var omitted=(cache.trades||[]).length-pnl.length;$("pnlNote").textContent="측정된 실현손익 "+pnl.length+"건만 누적합니다."+(omitted?" 미측정 "+omitted+"건은 빼 두었습니다.":"");$("pnlChart").innerHTML=areaChart(pnl,"pnl");var scored=scoreSeries();var unscored=(cache.signals||[]).length-scored.length;$("scoreNote").textContent="점수 있는 신호 "+scored.length+"건."+(unscored?" 미측정 "+unscored+"건은 그리지 않습니다.":"");$("scoreChart").innerHTML=areaChart(scored.map(function(p){return {label:p.label,y:p.y};}),"score");var alloc=allocModel();$("allocTitle").textContent=alloc.title;$("allocNote").textContent=alloc.note;$("allocChart").innerHTML=donut(alloc.slices);$("barChart").innerHTML=hbar(scored.map(function(p){return {label:String(p.ticker||"")+" "+p.label,value:p.y};}));}
+function hitSeries(type){var out=[];["5","20","60"].forEach(function(h){var x=horizon(type,h);if(x&&x.hitRate!=null&&isFinite(Number(x.hitRate)))out.push(Number(x.hitRate));});return out;}
 function horizon(type,h){var g=cache.hitStats&&cache.hitStats.byType&&cache.hitStats.byType[type];return (g&&g.byHorizon&&g.byHorizon[h])||null;}
 function rateHtml(x){if(!x||x.hitRate==null)return '<span class="um">미측정</span>';return '<span class="num">'+esc(num(x.hitRate*100,1))+'%</span>';}
 function sampleLine(x){if(!x)return "성과 없음";var avg=x.avgReturn==null?'<span class="um">미측정</span>':esc(num(x.avgReturn,2))+"%";return "표본 "+esc(x.count||0)+" · 평균 "+avg;}
 function renderKpis(){
-  if(cache.loading){$("kpis").innerHTML=["종합 국면","측정 지표","TIS5 · 5일","256 · 5일","승률","평균 손익"].map(function(l){return kpi(l,'<span class="um">…</span>',"불러오는 중");}).join("");return;}
+  if(cache.loading){$("kpis").innerHTML=[0,1,2,3,4,5].map(skelKpi).join("");renderCharts();return;}
   var m=cache.macro,o=(m&&m.overall)||{},inds=(m&&m.indicators)||[],measured=0;
   inds.forEach(function(it){if(it.value!==null&&it.value!==undefined&&it.value!=="")measured++;});
   var js=cache.journalStats||{};
@@ -376,14 +438,16 @@ function renderKpis(){
   var measuredHtml=m?'<span class="num">'+measured+"/"+inds.length+"</span>":'<span class="um">미측정</span>';
   var win=js.winRate==null?'<span class="um">미측정</span>':'<span class="num">'+esc(num(js.winRate*100,1))+'%</span>';
   var avg=js.avgPnl==null?'<span class="um">미측정</span>':'<span class="num">'+esc(num(js.avgPnl,2))+'</span>';
+  var pnlSpark=spark(pnlSeries().map(function(p){return p.y;}));
   $("kpis").innerHTML=[
     kpi("종합 국면",regime,m?scoreSub:"아직 없음"),
     kpi("측정 지표",measuredHtml,m?"값이 있는 지표":"아직 없음"),
-    kpi("TIS5 · 5일",rateHtml(t5),sampleLine(t5)),
-    kpi("256 · 5일",rateHtml(r5),sampleLine(r5)),
+    kpi("TIS5 · 5일",rateHtml(t5),sampleLine(t5),spark(hitSeries("tis5"))),
+    kpi("256 · 5일",rateHtml(r5),sampleLine(r5),spark(hitSeries("reversal256"))),
     kpi("승률",win,"집계 "+esc(js.count||0)+"건"),
-    kpi("평균 손익",avg,"실현 손익 평균")
+    kpi("평균 손익",avg,"실현 손익 평균",pnlSpark)
   ].join("");
+  renderCharts();
 }
 function numCell(v,d){var n=asNum(v);if(n===null)return {html:'<span class="um">미측정</span>',sort:null};return {html:'<span class="num">'+esc(num(n,d==null?2:d))+'</span>',sort:n};}
 function signedCell(v,d,suffix){var n=asNum(v);if(n===null)return {html:'<span class="um">미측정</span>',sort:null};var cls=n>0?"num up":n<0?"num dn":"num";return {html:'<span class="'+cls+'">'+esc(num(n,d==null?2:d))+(suffix||"")+'</span>',sort:n};}
@@ -397,7 +461,7 @@ function drawTable(id){
   if(st.key&&!cols.some(function(c){return c.id===st.key;})){st.key=meta.sortKey||"";st.dir=meta.sortDir||1;}
   var tools=host.firstElementChild;
   if(!tools||!tools.classList.contains("table-tools")){
-    host.innerHTML='<div class="table-tools"><label class="filter"><span class="sr">'+esc((meta.label||"표")+" 검색")+'</span><input type="search" data-filter="'+id+'" placeholder="검색"></label><span class="count num"></span></div><p class="scroll-hint" hidden>좁은 화면에서는 표를 가로로 밀어 나머지 열을 봅니다.</p><div class="table-scroll"></div>';
+    host.innerHTML='<div class="table-tools"><label class="filter"><span class="sr">'+esc((meta.label||"표")+" 검색")+'</span><input type="search" data-filter="'+id+'" placeholder="검색"></label><span class="count num"></span></div><p class="scroll-hint" hidden>넓은 표는 가로로 밀 수 있습니다. 좁은 화면에서는 카드로 봅니다.</p><div class="table-scroll"></div><div class="cards-only"></div>';
   }
   var input=host.querySelector("[data-filter]");
   if(input&&document.activeElement!==input)input.value=st.q||"";
@@ -416,6 +480,8 @@ function drawTable(id){
   else sorted.forEach(function(r){html+="<tr>";cols.forEach(function(c,i){var cell=r[i]||{html:""};html+='<td class="'+((c.align||"")+(c.wrap?" wrap":""))+'">'+cell.html+"</td>";});html+="</tr>";});
   html+="</tbody></table></div>";
   host.querySelector(".table-scroll").innerHTML=html;
+  var cards=host.querySelector(".cards-only");
+  if(cards)cards.innerHTML=sorted.map(function(r){var head=r[0]?r[0].html:"";var sub=r[1]?r[1].html:"";var bits="";cols.forEach(function(c,i){if(i<2)return;bits+='<div><dt>'+esc(c.label)+'</dt><dd>'+(r[i]?r[i].html:"")+'</dd></div>';});return '<article class="mcard"><div class="mcard-top"><strong>'+head+'</strong><span>'+sub+'</span></div>'+(bits?'<dl>'+bits+'</dl>':"")+'</article>';}).join("");
   var wrap=host.querySelector(".table-wrap"),hint=host.querySelector(".scroll-hint");
   if(wrap&&hint)hint.hidden=wrap.scrollWidth<=wrap.clientWidth+1;
 }
@@ -453,7 +519,7 @@ function renderSignals(list){
 function sideBadge(side){if(side==="sell")return badge("dn","매도");if(side==="buy")return badge("up","매수");return side?badge("mute",side):'<span class="um">미측정</span>';}
 function modeBadge(m){var v=String(m||"");if(v==="paper")return badge("paper","모의");if(v==="live")return badge("live","실거래");if(v==="backtest")return badge("mute","백테스트");if(!v)return '<span class="um">미측정</span>';return badge("mute",v);}
 function renderJournal(trades,stats){
-  cache.journalStats=stats||{};stamp.journal=null;
+  cache.journalStats=stats||{};cache.trades=trades||[];stamp.journal=null;
   var rows=(trades||[]).map(function(t){noteStamp("journal",t.time);return [{html:'<span class="num">'+esc(fmtWhen(t.time)||"")+'</span>',sort:timeValue(t.time)},textCell(t.ticker),{html:sideBadge(t.side),sort:t.side==="sell"?"매도":"매수"},{html:modeBadge(t.mode),sort:t.mode||""},numCell(t.quantity,4),numCell(t.price,2),signedCell(t.realizedPnl,2),signedCell(t.unrealizedPnl,2),{html:esc(t.strategy||"전략 없음"),sort:t.strategy||"전략 없음"},textCell(t.whySummaryKo||"")];});
   var s=stats||{};
   $("journalLead").textContent="기록만 보여 줍니다. 체결가가 없으면 손익은 미측정입니다. 집계 "+(s.count||0)+"건.";
@@ -524,7 +590,7 @@ function renderHealth(h){
   ].join("");
 }
 function currentTheme(){return document.documentElement.getAttribute("data-theme")==="dark"?"dark":"light";}
-function paintThemeButton(){var dark=currentTheme()==="dark";var btn=$("themeBtn");btn.textContent=dark?"라이트":"다크";btn.setAttribute("aria-label",dark?"라이트 모드로 전환":"다크 모드로 전환");btn.setAttribute("aria-pressed",dark?"true":"false");var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute("content",dark?"#0d131b":"#f3f5f8");}
+function paintThemeButton(){var dark=currentTheme()==="dark";var btn=$("themeBtn");btn.textContent=dark?"라이트":"다크";btn.setAttribute("aria-label",dark?"라이트 모드로 전환":"다크 모드로 전환");btn.setAttribute("aria-pressed",dark?"true":"false");var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute("content",dark?"#090b10":"#f3f1ec");}
 function applyTheme(t){document.documentElement.setAttribute("data-theme",t);try{localStorage.setItem("tisTheme",t);}catch(e){}paintThemeButton();}
 function setActive(id){document.querySelectorAll("[data-nav]").forEach(function(a){var on=a.getAttribute("data-nav")===id;a.classList.toggle("active",on);if(on)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");});$("pageTitle").textContent=TITLES[id]||"운영 현황";}
 function navFromHash(){var id=(location.hash||"#status").replace("#","");if(!TITLES[id])id="status";setActive(id);}
@@ -553,7 +619,6 @@ if("IntersectionObserver" in window){
 }
 paintThemeButton();
 $("themeBtn").onclick=function(){applyTheme(currentTheme()==="dark"?"light":"dark");};
-if(window.matchMedia){matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(e){var saved=null;try{saved=localStorage.getItem("tisTheme");}catch(err){}if(saved!=="light"&&saved!=="dark"){document.documentElement.setAttribute("data-theme",e.matches?"dark":"light");paintThemeButton();}});}
 navFromHash();
 fetch("/health").then(function(r){return r.json();}).then(renderHealth).catch(function(){$("st").innerHTML=badge("off","서버 연결 실패","상태 표시입니다. 이 화면에서는 주문하지 않습니다.");});
 if(/[?&]sample=1/.test(location.search))sample();
@@ -567,7 +632,7 @@ $("evalBtn").onclick=function(){var list=syms("evalSyms");if(!list.length){$("ev
   list.reduce(function(p,s,i){return p.then(function(){return api("/api/tis5/evaluate",{symbol:s,refresh:true}).then(function(j){var sm=j.summary||{};var why=(j.why||[]).map(function(w){return w.summaryKo;}).filter(Boolean).join(" ");rows.push([esc(s),cell(sm.legacyScore&&sm.legacyScore.score),q(sm.legacyScore&&sm.legacyScore.quality),cell(sm.alpha&&sm.alpha.status),cell(sm.reversal256&&sm.reversal256.signal),esc(why)]);}).catch(function(e){rows.push([esc(s),'<span class="bad">'+esc(e.message)+'</span>',"","","",""]);}).then(function(){$("evalMsg").textContent=(i+1)+"/"+list.length;showMatrix("evalOut",["종목","TIS","품질","알파","256","이유"],rows,{label:"종목 평가",minWidth:720,wrap:[false,false,false,false,false,true]});});});},Promise.resolve());};
 $("scanBtn").onclick=function(){var list=syms("scanSyms");if(!list.length){$("scanMsg").textContent="종목을 넣어 주세요";return;} $("scanMsg").textContent="스캔 중…"; api("/api/scan/256",{symbols:list,refresh:true}).then(function(j){$("scanMsg").textContent="품질: "+(j.quality==="MEASURED"?"측정":j.quality==="PARTIAL"?"일부":j.quality==="UNMEASURED"||!j.quality?"미측정":j.quality);var rows=(j.results||[]).map(function(r){return [esc(r.symbol),cell(r.signal),q(r.quality),esc((r.why&&r.why.summaryKo)||""),cell((r.missing||[]).join(", "))];});showMatrix("scanOut",["종목","신호","품질","이유","부족한 자료"],rows,{label:"256 스캔",minWidth:720,wrap:[false,false,false,true,true],emptyTitle:"결과 없음",emptyBody:"스캔 결과가 없습니다."});}).catch(function(e){$("scanMsg").innerHTML='<span class="bad">'+esc(e.message)+'</span>';});};
 $("expBtn").onclick=function(){var lines=$("hold").value.split(/\\n/).map(function(l){return l.trim();}).filter(Boolean);var h=[];lines.forEach(function(l){var p=l.split(/[,\\t]/).map(function(x){return x.trim();});if(!p[0]||!/^[A-Za-z0-9.^]+$/.test(p[0]))return;var mv=Number(String(p[1]||"").replace(/[^0-9.-]/g,""));h.push({ticker:p[0].toUpperCase(),marketValueKrw:isFinite(mv)&&p[1]?mv:null,leverageFactor:p[2]?Number(p[2]):null,underlyingSymbol:p[3]?p[3].toUpperCase():undefined});});if(!h.length){$("expMsg").textContent="종목을 넣어 주세요";return;} $("expMsg").textContent=h.length+"종목 계산 중…";
-  api("/api/tis5/portfolio/exposure",{holdings:h,expectedHoldings:h.length}).then(function(j){$("expMsg").textContent="";var list=j.underlyingGroups||[];var rows=list.map(function(r){return [esc(r.underlyingSymbol),cell(r.netExposureKrw),cell(r.grossExposureKrw),esc((r.holdings||[]).join(", "))];});showMatrix("expOut",["기초자산","순노출","총노출","종목"],rows,{label:"기초자산 노출",minWidth:640,right:[false,true,true,false],emptyTitle:"결과 없음",emptyBody:"계산된 노출이 없습니다."});var sum=["품질 "+q(j.quality),"측정 "+cell(j.measuredHoldings),"미측정 "+cell(j.unmeasuredHoldings),"순노출 "+cell(j.netExposureKrw)];$("expSum").innerHTML=sum.join(" · ");}).catch(function(e){$("expMsg").innerHTML='<span class="bad">'+esc(e.message)+'</span>';});};
+  api("/api/tis5/portfolio/exposure",{holdings:h,expectedHoldings:h.length}).then(function(j){$("expMsg").textContent="";var list=j.underlyingGroups||[];var rows=list.map(function(r){return [esc(r.underlyingSymbol),cell(r.netExposureKrw),cell(r.grossExposureKrw),esc((r.holdings||[]).join(", "))];});showMatrix("expOut",["기초자산","순노출","총노출","종목"],rows,{label:"기초자산 노출",minWidth:640,right:[false,true,true,false],emptyTitle:"결과 없음",emptyBody:"계산된 노출이 없습니다."});cache.exposure=list;renderCharts();var sum=["품질 "+q(j.quality),"측정 "+cell(j.measuredHoldings),"미측정 "+cell(j.unmeasuredHoldings),"순노출 "+cell(j.netExposureKrw)];$("expSum").innerHTML=sum.join(" · ");}).catch(function(e){$("expMsg").innerHTML='<span class="bad">'+esc(e.message)+'</span>';});};
 })();
 </script></body></html>`;
 

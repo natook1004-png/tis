@@ -12,6 +12,12 @@ describe("dashboard presentation", () => {
     expect(DASHBOARD_HTML).toContain('data-theme');
     expect(DASHBOARD_HTML).toContain("tabbar");
     expect(DASHBOARD_HTML).toContain("미측정");
+    expect(DASHBOARD_HTML).toContain('t="dark"');
+    expect(DASHBOARD_HTML).toContain('id="pnlChart"');
+    expect(DASHBOARD_HTML).toContain('id="allocChart"');
+    expect(DASHBOARD_HTML).toContain("cards-only");
+    expect(DASHBOARD_HTML).toContain("skel");
+    expect(DASHBOARD_HTML).toContain("없는 값은 0으로 넣지 않습니다");
     expect(DASHBOARD_HTML).not.toContain("/api/trade/orders");
     expect(DASHBOARD_HTML).not.toContain("/api/trade/resume");
     expect(DASHBOARD_HTML).not.toContain("/api/trade/");
