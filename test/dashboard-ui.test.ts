@@ -18,6 +18,9 @@ describe("dashboard presentation", () => {
     expect(DASHBOARD_HTML).toContain("cards-only");
     expect(DASHBOARD_HTML).toContain("skel");
     expect(DASHBOARD_HTML).toContain("없는 값은 0으로 넣지 않습니다");
+    expect(DASHBOARD_HTML).toContain("areachart-x");
+    expect(DASHBOARD_HTML).toContain("hbar-k");
+    expect(DASHBOARD_HTML).toContain('preserveAspectRatio="none"');
     expect(DASHBOARD_HTML).not.toContain("/api/trade/orders");
     expect(DASHBOARD_HTML).not.toContain("/api/trade/resume");
     expect(DASHBOARD_HTML).not.toContain("/api/trade/");
