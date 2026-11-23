@@ -24,3 +24,22 @@
 - 타입 검사: `npm run typecheck` (`wrangler types && tsc --noEmit`)
 - 단위 테스트: `npm run test` (`vitest run`)
 - 수동 확인이 필요한 Worker 바인딩(`wrangler.jsonc`)·트레이딩 게이트 조건은 체크리스트로 제시합니다.
+
+## Gemini 작업 규칙 (2026-11-23, 소유자 결정 — 구현도 이 규칙으로)
+Gemini는 검토뿐 아니라 **구현**도 합니다. 아래 순서를 지킵니다.
+
+1. **시작 전 읽기**: `AGENTS.md` → 배운 규칙 `docs/learning/rules.jsonl`(도구박스) 또는 `learning-data` 브랜치 `data/LEARNED_RULES.md` → `docs/ai-log/`의 최근 기록. 이미 끝난 일은 다시 하지 않습니다.
+2. **main 직접 커밋 금지**: 새 브랜치 `gemini/<주제>` → PR. PR 본문 첫 줄 `owner: gemini`, 이어서
+   - 요청: 사용자가 시킨 것(3줄 이내)
+   - 바꾼 것: 파일과 이유
+   - 시험: 실제로 돌린 명령과 결과(안 했으면 "안 함")
+   - 남은 일·위험
+3. **작업 기록**: 같은 PR에 `docs/ai-log/YYYY-MM-DD-gemini-<주제>.md`를 위 4항목으로 남깁니다.
+4. **배운 규칙 추가**: 실패·수정에서 배운 것은 같은 PR에서 `docs/learning/rules.jsonl`에 한 줄 추가합니다.
+   `{"date":"YYYY-MM-DD","tag":"분야","if":"이럴 때","then":"이렇게 한다","src":"PR #번호"}`
+5. **Merge 권한**
+   - 도구박스(dogubox): Gemini도 Merge 가능. 조건 = 자동 검사(Workers Builds) 성공 + 시험 통과 + Merge 뒤 실제 사이트 확인. 자기 PR을 자기가 Merge하면 Claude가 사후 검토합니다.
+   - 영학AI(younghak-ai)·tis: Gemini는 PR까지만. Merge는 Claude 또는 소유자.
+   - tis 주문 코드(`src/trading`)·위험 한도·키 설정: PR만, Merge는 소유자만.
+6. **하지 않음**: 비밀값·토큰을 코드·PR·기록에 쓰기, 결제·주문·공개 게시, 데이터만 넣고 화면에 반영되는지 확인 안 하기(예: build.py가 읽지 않는 필드).
+7. **완료 보고**: "실제 결과 → 증거(PR·시험) → 막힌 것 → 소유자 결정 → 다음 작업" 순서로 짧게.
