@@ -195,6 +195,46 @@ def call_gemini(api_key: str, model: str, prompt: str) -> str:
         raise RuntimeError(f"Gemini API 호출 실패: {exc}") from exc
 
 
+def fallback_models(api_key: str, primary: str) -> list:
+    """generateContent가 되는 gemini-N-flash(-lite) 모델을 최신순으로(목록 조회 실패 시 빈 목록)."""
+    import re
+    try:
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+                                     headers={"x-goog-api-key": api_key})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            models = json.loads(r.read()).get("models", [])
+    except Exception:
+        return []
+    pat = re.compile(r"^gemini-(\d+(?:\.\d+)?)-flash(-lite)?$")
+    names = [m["name"].split("/", 1)[-1] for m in models if "generateContent" in m.get("supportedGenerationMethods", [])]
+    cands = [n for n in names if pat.match(n) and n != primary]
+    cands.sort(key=lambda n: (float(pat.match(n).group(1)), pat.match(n).group(2) is None), reverse=True)
+    return cands[:3]
+
+
+def call_gemini_retry(api_key: str, model: str, prompt: str) -> tuple:
+    """과부하·일시 오류(429·500·503)면 같은 모델로 두 번 더(5초·15초 뒤), 그래도 안 되면 다른 무료 flash 모델로. (응답, 쓴 모델)"""
+    import time
+    last = None
+    tried = [model]
+    for wait in (0, 5, 15):
+        if wait:
+            time.sleep(wait)
+        try:
+            return call_gemini(api_key, model, prompt), model
+        except RuntimeError as exc:
+            last = exc
+            if not any(f"HTTP {c}" in str(exc) for c in (429, 500, 503)):
+                break
+    for alt in fallback_models(api_key, model):
+        tried.append(alt)
+        try:
+            return call_gemini(api_key, alt, prompt), alt
+        except RuntimeError as exc:
+            last = exc
+    raise RuntimeError(f"{last} (시도한 모델: {', '.join(tried)})")
+
+
 def post_github_comment(token: str, repo_full_name: str, issue_number: int, body: str) -> None:
     url = f"https://api.github.com/repos/{repo_full_name}/issues/{issue_number}/comments"
     payload = {"body": body[:65000]}
@@ -268,8 +308,8 @@ def main() -> None:
     prompt = build_prompt(command, issue_number, issue_title, issue_body, is_pr, guides_block, diff_text)
 
     try:
-        result_text = call_gemini(api_key, model, prompt)
-        reply = f"### `{command}` 결과\n\n{result_text}"
+        result_text, used = call_gemini_retry(api_key, model, prompt)
+        reply = f"### `{command}` 결과\n\n{result_text}" + (f"\n\n<sub>모델: {used} (기본 {model}이 과부하라 대체)</sub>" if used != model else "")
     except RuntimeError as exc:
         reply = f"### `{command}` 실행 중단\n\n- 사유: `{exc}`"
 

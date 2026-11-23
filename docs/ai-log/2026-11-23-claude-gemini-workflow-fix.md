@@ -21,3 +21,8 @@ dogubox·tis·younghak-ai의 `.github/workflows/gemini-unified.yml`에서 난 `I
 
 ## 후속 (같은 날)
 - 수동 실행 시험에서 실행은 성공했지만 Gemini가 `gemini-2.5-flash ... no longer available`(404)을 돌려줌 → 기본 모델을 `gemini-review.yml`이 쓰는 `gemini-flash-latest`로 바꿈(워크플로·스크립트 둘 다). 저장소 변수 GEMINI_MODEL을 정하면 그 값이 우선.
+
+## 후속 2 (같은 날)
+- 모델 이름을 고친 뒤 수동 실행: 404는 사라졌고 Gemini가 503(과부하)을 돌려줌.
+- `gemini_unified_task.py`에 재시도·대체 모델 추가: 429·500·503이면 같은 모델로 5초·15초 뒤 두 번 더, 그래도 안 되면 목록에서 찾은 다른 무료 flash 모델로. 대체 모델을 썼으면 댓글 끝에 적음.
+- 가짜 응답으로 시험: 과부하→대체 모델 성공 / 404→재시도 없이 대체 후 실패 사유에 시도한 모델 목록 / 정상→한 번에 성공.
