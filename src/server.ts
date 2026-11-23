@@ -12,8 +12,9 @@ import { asRecord, errorResponse, json, readJson, withExecution } from "./http.j
 import { logError } from "./log.js";
 import { loadDailyBars } from "./market/router.js";
 import { createKiwoomBroker } from "./trading/kiwoom.js";
+import { createMexcBroker } from "./trading/mexc.js";
 import { createCryptoPaperBroker, routeCryptoPaper } from "./trading/crypto-paper.js";
-import { marketOfSymbol } from "./trading/hours.js";
+import { marketOfSymbol, type Market } from "./trading/hours.js";
 import { divergenceAutoTradeEnabled, executionState } from "./trading/mode.js";
 import { listAudit, readHalt } from "./trading/store.js";
 import { runAutoTrade } from "./trading/strategy.js";
@@ -147,15 +148,19 @@ async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execu
     return json({ records: await listAudit(env, Number.isFinite(limit) ? Math.min(limit, 100) : 50), ...execution });
   }
   if (request.method === "GET" && path === "/api/trade/balance") {
-    const market = new URL(request.url).searchParams.get("market") === "KR" ? "KR" : "US";
-    if (!execution.tradeExecution || !broker) return json({ ...execution, quality: "UNMEASURED", missing: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
-    return json({ ...(await broker.getBalance(market)), ...execution });
+    const rawMarket = new URL(request.url).searchParams.get("market");
+    const market: Market = rawMarket === "KR" ? "KR" : rawMarket === "CRYPTO" ? "CRYPTO" : "US";
+    const routeBroker = deps.broker ?? armedBroker(env, execution, market);
+    if (!execution.tradeExecution || !routeBroker) return json({ ...execution, quality: "UNMEASURED", missing: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
+    return json({ ...(await routeBroker.getBalance(market)), ...execution });
   }
   if (request.method === "GET" && path === "/api/trade/fills") {
     const params = new URL(request.url).searchParams;
-    const market = params.get("market") === "KR" ? "KR" : "US";
-    if (!execution.tradeExecution || !broker) return json({ ...execution, quality: "UNMEASURED", missing: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
-    return json({ ...(await broker.getFills(market, params.get("symbol") ?? undefined)), ...execution });
+    const rawMarket = params.get("market");
+    const market: Market = rawMarket === "KR" ? "KR" : rawMarket === "CRYPTO" ? "CRYPTO" : "US";
+    const routeBroker = deps.broker ?? armedBroker(env, execution, market);
+    if (!execution.tradeExecution || !routeBroker) return json({ ...execution, quality: "UNMEASURED", missing: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
+    return json({ ...(await routeBroker.getFills(market, params.get("symbol") ?? undefined)), ...execution });
   }
   if (request.method === "POST" && path === "/api/trade/halt") {
     const body = asRecord(await readJson(request));
@@ -163,21 +168,25 @@ async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execu
   }
   if (request.method === "POST" && path === "/api/trade/resume") return json(await setKillSwitch(env, false, "MANUAL_RESUME"));
   if (request.method === "POST" && path === "/api/trade/orders") {
-    if (!broker) return json({ ...execution, status: "blocked", reasons: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
     const body = asRecord(await readJson(request));
-    return json(await submitOrder(env, broker, orderFromBody(body), now));
+    const order = orderFromBody(body);
+    const market = order.market ?? (order.symbol ? marketOfSymbol(order.symbol) : "US");
+    const routeBroker = deps.broker ?? armedBroker(env, execution, market);
+    if (!routeBroker) return json({ ...execution, status: "blocked", reasons: [execution.blockReason ?? "TRADING_MODE_OFF"] }, 409);
+    return json(await submitOrder(env, routeBroker, order, now));
   }
   if (request.method === "POST" && path === "/api/trade/orders/cancel") {
-    if (!execution.tradeExecution || !broker) return json({ ...execution, status: "blocked" }, 409);
     const body = asRecord(await readJson(request));
     const symbol = String(body.symbol ?? "").toUpperCase();
-    const market = body.market === "KR" || body.market === "US" ? body.market : marketOfSymbol(symbol);
-    const result = await broker.cancelOrder({
+    const market = body.market === "KR" || body.market === "US" || body.market === "CRYPTO" ? body.market : marketOfSymbol(symbol);
+    const routeBroker = deps.broker ?? armedBroker(env, execution, market);
+    if (!execution.tradeExecution || !routeBroker) return json({ ...execution, status: "blocked" }, 409);
+    const result = await routeBroker.cancelOrder({
       market,
       symbol,
       orderId: String(body.orderId ?? ""),
       quantity: typeof body.quantity === "number" ? body.quantity : null,
-      exchange: String(body.exchange ?? (market === "KR" ? "KRX" : "NASDAQ")),
+      exchange: String(body.exchange ?? (market === "KR" ? "KRX" : market === "CRYPTO" ? "MEXC" : "NASDAQ")),
     });
     return json({ ...execution, ...result, orderPlaced: false, cancelRequested: true });
   }
@@ -187,8 +196,9 @@ async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execu
 export async function handleScheduled(rawEnv: Env, now = new Date()): Promise<void> {
   const env = runtimeEnv(rawEnv);
   const execution = executionState(env, await readHalt(env));
-  const broker = armedBroker(env, execution) ?? rejectingBroker();
   const symbols = env.STRATEGY_SYMBOLS.split(",").map((symbol) => symbol.trim().toUpperCase()).filter(Boolean).slice(0, 10);
+  const primaryMarket = symbols[0] ? marketOfSymbol(symbols[0]) : "US";
+  const broker = armedBroker(env, execution, primaryMarket) ?? rejectingBroker();
   const barsBySymbol: Record<string, Bar[]> = {};
   const underlyingBarsBySymbol: Record<string, Bar[]> = {};
   for (const symbol of symbols) {
@@ -315,14 +325,23 @@ function orderFromBody(body: Record<string, unknown>): OrderRequest {
     quantity,
     orderType,
     price: typeof body.price === "number" ? body.price : null,
-    market: body.market === "KR" || body.market === "US" ? body.market : undefined,
+    market: body.market === "KR" || body.market === "US" || body.market === "CRYPTO" ? body.market : undefined,
     exchange: typeof body.exchange === "string" ? body.exchange : undefined,
     idempotencyKey: typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
     allowClosedMarket: body.allowClosedMarket === true,
   };
 }
 
-function armedBroker(env: RuntimeEnv, execution: ReturnType<typeof executionState>): Broker | null {
+function armedBroker(env: RuntimeEnv, execution: ReturnType<typeof executionState>, market: Market = "US"): Broker | null {
+  if (market === "CRYPTO") {
+    if (execution.tradingMode === "paper" && execution.tradeExecution) return createMexcBroker({ mode: "paper" });
+    if (execution.tradingMode === "live" && execution.liveTrading) {
+      const apiKey = (env as Record<string, string | undefined>).MEXC_API_KEY;
+      const secretKey = (env as Record<string, string | undefined>).MEXC_SECRET_KEY;
+      return createMexcBroker({ mode: "live", apiKey, secretKey });
+    }
+    return null;
+  }
   if (execution.tradingMode === "paper" && execution.tradeExecution) return routeCryptoPaper(createKiwoomBroker(env, "paper"), createCryptoPaperBroker(env.TIS_CACHE));
   if (execution.tradingMode === "live" && execution.liveTrading) return createKiwoomBroker(env, "live");
   return null;
