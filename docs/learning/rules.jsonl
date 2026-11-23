@@ -1,3 +1,4 @@
 {"date":"2026-11-22","tag":"주문","if":"거래소 연결(MEXC 등)을 바꾸는 PR","then":"main에 그 파일이 있는지·npm test가 통과하는지 먼저 확인하고, 실거래 연결은 소유자 결정 없이 다시 들이지 않는다","src":"PR #20·#23"}
 {"date":"2026-11-22","tag":"모의","if":"코인 모의매매를 다룰 때","then":"routeCryptoPaper(가상 장부)를 쓰고 거래소 주문 API를 부르지 않는다","src":"PR #22"}
 {"date":"2026-11-20","tag":"시세","if":"외부 시세 소스를 부를 때","then":"소스마다 시간 제한(10초)을 두고 실패해도 다음 소스로 넘어가게 한다","src":"PR #18"}
+{"date":"2026-11-23","tag":"Actions","if":"워크플로 if:·${{ }} 식을 쓸 때","then":"내장 함수(contains·startsWith·endsWith·format·join·toJSON·fromJSON·hashFiles·success·always·cancelled·failure)만 쓴다. trim() 같은 없는 함수는 파일 전체를 Invalid workflow로 만든다. 같은 댓글 명령을 두 워크플로가 받지 않게 한다","src":"gemini-unified 수정 2026-11-23"}
