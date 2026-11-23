@@ -18,3 +18,6 @@ dogubox·tis·younghak-ai의 `.github/workflows/gemini-unified.yml`에서 난 `I
 
 ## 남은 일·위험
 - 이 파일들은 PR 없이 main에 직접 올라왔다(Add .github/workflows/gemini-unified.yml). 다음부터 GEMINI.md 규칙대로 PR로.
+
+## 후속 (같은 날)
+- 수동 실행 시험에서 실행은 성공했지만 Gemini가 `gemini-2.5-flash ... no longer available`(404)을 돌려줌 → 기본 모델을 `gemini-review.yml`이 쓰는 `gemini-flash-latest`로 바꿈(워크플로·스크립트 둘 다). 저장소 변수 GEMINI_MODEL을 정하면 그 값이 우선.

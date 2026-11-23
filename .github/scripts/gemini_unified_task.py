@@ -218,7 +218,7 @@ def main() -> None:
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
     event_path = os.environ.get("EVENT_PATH", "").strip()
     repo_full_name = os.environ.get("REPO_FULL_NAME", "").strip()
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    model = os.environ.get("GEMINI_MODEL", "gemini-flash-latest").strip() or "gemini-flash-latest"
     exclude_prefixes = [p for p in os.environ.get("EXCLUDE_PATHS", "").split(",") if p.strip()]
 
     with open(event_path, "r", encoding="utf-8") as f:
