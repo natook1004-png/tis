@@ -22,7 +22,7 @@
 - "확실히 오른다" 같은 단정·과신 표현을 쓰지 않습니다. 결과는 매수·매도 권유가 아니라 참고 자료입니다.
 
 ## 3. 작업 방식
-- main에 직접 커밋하지 않습니다. 작업 브랜치 → PR(첫 줄 `owner: <도구 이름>`) → 시험 통과 → Merge.
+- main에 직접 커밋하지 않습니다. 작업 브랜치 → PR(첫 줄 `owner: <도구 이름>`) → 시험 통과 → Merge. Merge는 Claude 또는 Gemini(소유자 결정 2026-11-23). 단 주문 코드·위험 한도·키·스위치 설정 변경은 소유자만 Merge합니다(0절).
 - PR 전에 `npm run typecheck`와 `npm test`를 통과시킵니다.
 - 투자 분석 로직과 주문 계층 변경은 **Gemini 독립 검토 대상**입니다(소유자 지침 4절). 검토 전에는 PR 본문에 "독립 검토 대기"로 적습니다. Gemini 검토는 PR에 `/gemini-review` 댓글을 달면 GitHub Actions가 무료 사용량으로 돌려 결과를 댓글로 남깁니다(`src/trading`·배포 설정·`legacy/`는 보내지 않음).
 - 자료 위치(Drive): `Younghak_AI/00_PRODUCTION/JARVIS_FINANCE_TIS` (01 현재 기준 · 02 증거 · 04 보고서 · 05 인계). 영학AI 저장소에서 옮겨 온 예전 자료는 `legacy/younghak-ai/`.
