@@ -1,5 +1,6 @@
 // TIS 대시보드 (보기·분석 전용). 주문·잔고·정지 해제 버튼은 넣지 않는다.
-// 읽기 키는 브라우저 탭(sessionStorage tisReadKey)에만 두고 Authorization 헤더로 보낸다.
+// 읽기 키는 이 브라우저(localStorage tisReadKey)에 두고 Authorization 헤더로 보낸다.
+// 예전 탭 저장(sessionStorage)이 있으면 한 번 localStorage로 옮긴다. 401이면 지우고 다시 묻는다.
 // 분석 실행도 그 읽기 키만 쓴다. 거래 키는 이 페이지에 두지 않는다. 서버·주소창에 남기지 않는다.
 // 주의: 아래 HTML은 TS 템플릿 문자열이라 스크립트에서 백틱과 ${} 를 쓰지 않는다.
 export const DASHBOARD_HTML = `<!doctype html>
@@ -170,6 +171,10 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
 .actions .hint{flex:1 1 100%;margin:0}
 .btn.sub{background:var(--surface);color:var(--ink);border-color:var(--line-strong)}
 .btn.sub:hover{background:var(--surface-3)}
+.text-btn{appearance:none;border:0;background:transparent;color:var(--muted);font:inherit;font-size:var(--fs-xs);line-height:1.4;text-decoration:underline;text-underline-offset:3px;padding:2px 0;min-height:32px;cursor:pointer}
+.text-btn:hover{color:var(--ink)}
+#keyTool .hint{margin:0 0 8px}
+#keyClear[hidden],#keyEntry[hidden]{display:none}
 .icon-btn{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line-strong);background:var(--surface);border-radius:6px;color:var(--ink);padding:0}
 .msg{min-height:1.25em;margin:8px 0 0;font-size:var(--fs-sm)}
 .foot{margin:28px 0 0;color:var(--muted);font-size:var(--fs-xs)}
@@ -326,7 +331,7 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
   <p class="hint" id="actionHint">분석 실행은 평일 07:30 분석과 같습니다. 신호를 기록할 뿐 주문은 넣지 않습니다. 읽기 키가 필요합니다.</p>
   <p class="msg" id="actionMsg" role="status"></p>
 </div>
-<div id="sampleBanner" class="banner info" role="status" hidden><div><strong>예시 데이터</strong><p>실제 잔고·시세가 아닙니다. 읽기 키를 저장하면 이 탭의 캐시를 불러옵니다.</p></div></div>
+<div id="sampleBanner" class="banner info" role="status" hidden><div><strong>예시 데이터</strong><p>실제 잔고·시세가 아닙니다. 읽기 키를 저장하면 캐시를 불러옵니다. 키는 이 브라우저에 저장돼요.</p></div></div>
 <div id="errBanner" class="banner err" role="alert" hidden><div><strong>불러오지 못함</strong><p id="errText"></p></div><button type="button" class="btn sub" id="retryBtn">다시 시도</button></div>
 <section class="block" id="status">
   <div class="kpis" id="kpis" aria-live="polite"></div>
@@ -362,10 +367,14 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
     <div class="panel-h"><h2>분석 도구</h2><p>직접 조회합니다. 측정하지 못한 값은 0이 아니라 미측정입니다. 이 칸은 주문을 넣지 않습니다.</p></div>
     <div class="panel-b" style="padding:12px 14px 14px">
       <div class="tools">
-        <article class="tool wide">
+        <article class="tool wide" id="keyTool">
           <h3>읽기 키</h3>
-          <label class="lbl" for="key">이 탭을 닫으면 지워집니다</label>
-          <div class="form-row"><input id="key" type="password" autocomplete="current-password" placeholder="읽기 키"><button type="button" class="btn" id="keySave">저장</button><button type="button" class="btn sub" id="keyClear">지우기</button></div>
+          <p class="hint" id="keyHint">이 브라우저에 저장돼요</p>
+          <div id="keyEntry">
+            <label class="sr" for="key">읽기 키</label>
+            <div class="form-row"><input id="key" type="password" autocomplete="current-password" placeholder="읽기 키"><button type="button" class="btn" id="keySave">저장</button></div>
+          </div>
+          <button type="button" class="text-btn" id="keyClear" hidden>키 지우기</button>
           <div class="msg" id="keyMsg" role="status"></div>
         </article>
         <article class="tool">
@@ -434,7 +443,13 @@ function timeValue(v){if(v==null||v==="")return NaN;var s=String(v);if(/^\\d{4}-
 function fmtWhen(v){if(v==null||v==="")return "";var s=String(v);if(/^\\d{4}-\\d{2}-\\d{2}$/.test(s))return s;var n=timeValue(s);if(isNaN(n))return s.slice(0,16);var parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(n));function g(t){for(var i=0;i<parts.length;i++)if(parts[i].type===t)return parts[i].value;return "";}return g("year")+"-"+g("month")+"-"+g("day")+" "+g("hour")+":"+g("minute");}
 function noteStamp(field,value){var n=timeValue(value);var cur=timeValue(stamp[field]);if(!isNaN(n)&&(isNaN(cur)||n>=cur))stamp[field]=value;}
 function refreshAsOf(){var best=null,bestV=NaN;["signal","journal"].forEach(function(k){var n=timeValue(stamp[k]);if(!isNaN(n)&&(isNaN(bestV)||n>bestV)){bestV=n;best=stamp[k];}});$("asOf").textContent=best?("최근 기록 "+fmtWhen(best)):"최근 기록 없음";}
-function key(){try{return sessionStorage.getItem("tisReadKey")||"";}catch(e){return "";}}
+var READ_KEY="tisReadKey";
+function storageGet(store){try{return store.getItem(READ_KEY)||"";}catch(e){return "";}}
+function storageSet(store,value){try{store.setItem(READ_KEY,value);}catch(e){}}
+function storageDrop(store){try{store.removeItem(READ_KEY);}catch(e){}}
+function migrateReadKey(){var saved=storageGet(localStorage);var old=storageGet(sessionStorage);if(!saved&&old){storageSet(localStorage,old);saved=storageGet(localStorage);}if(old&&saved)storageDrop(sessionStorage);}
+function key(){return storageGet(localStorage);}
+function forgetKey(){storageDrop(localStorage);storageDrop(sessionStorage);}
 function kpi(label,valueHtml,subHtml,sparkSvg){return '<article class="kpi"><div class="kpi-top"><p class="kpi-k">'+esc(label)+'</p>'+(sparkSvg||"")+'</div><div class="kpi-v">'+valueHtml+'</div><p class="kpi-s">'+subHtml+'</p></article>';}
 function skelKpi(){return '<article class="kpi skel-card" aria-hidden="true"><span class="skel"></span><span class="skel lg"></span><span class="skel short"></span></article>';}
 function emptyChart(title,body){return '<div class="empty" role="status"><strong>'+esc(title)+'</strong><p>'+esc(body)+'</p></div>';}
@@ -601,11 +616,15 @@ function loadLive(){
 }
 function idle(){
   cache.loading=false;renderKpis();refreshAsOf();
-  emptyAll("읽기 키가 없습니다","이 탭에 읽기 키를 저장하면 캐시를 불러옵니다. 예시가 필요하면 주소 끝에 ?sample=1 을 붙이세요.");
+  emptyAll("읽기 키가 없습니다","이 브라우저에 읽기 키를 저장하면 캐시를 불러옵니다. 예시가 필요하면 주소 끝에 ?sample=1 을 붙이세요.");
   $("regimeText").textContent="읽기 키를 저장하면 매크로 국면을 불러옵니다.";
 }
 function explain(j,status){var code=j&&j.error;if(code==="AUTH_FAILED"||code==="AUTH_REQUIRED")return "읽기 키가 맞지 않습니다";if(code==="KEYS_NOT_CONFIGURED")return "서버에 키가 아직 없습니다";if(code==="KEYS_MUST_DIFFER")return "서버 키 설정이 올바르지 않습니다";if(code==="ANALYSIS_COOLDOWN")return (j&&j.messageKo)||"잠시 뒤에 다시 실행할 수 있습니다.";return (j&&j.messageKo)||code||("오류 "+status);}
-function api(path,body){if(!key())return Promise.reject(new Error("읽기 키를 먼저 저장하세요"));return fetch(path,{method:body?"POST":"GET",headers:Object.assign({authorization:"Bearer "+key()},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(explain(j,r.status));return j;});}).catch(function(e){if(e&&e.name==="Error")throw e;throw new Error("서버에 연결하지 못했습니다.");});}
+function showKeyForm(){$("keyEntry").hidden=false;$("keyClear").hidden=true;}
+function showSavedKey(){$("keyEntry").hidden=true;$("keyClear").hidden=false;$("key").value="";$("keyMsg").innerHTML='<span class="ok">이 브라우저에 읽기 키가 있습니다</span>';}
+function promptKey(msg){showKeyForm();if(msg)$("keyMsg").innerHTML='<span class="bad">'+esc(msg)+'</span>';if((location.hash||"#")!=="#tools")location.hash="#tools";var tool=$("keyTool");if(tool&&tool.scrollIntoView){try{tool.scrollIntoView({block:"center"});}catch(e){}}try{$("key").focus();}catch(e){}}
+function rejectAuth(){forgetKey();promptKey("읽기 키가 맞지 않습니다. 다시 넣어 주세요.");var err=new Error("읽기 키가 맞지 않습니다");err.auth=true;return err;}
+function api(path,body){if(!key())return Promise.reject(new Error("읽기 키를 먼저 저장하세요"));return fetch(path,{method:body?"POST":"GET",headers:Object.assign({authorization:"Bearer "+key()},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().then(function(j){if(r.status===401)throw rejectAuth();if(!r.ok)throw new Error(explain(j,r.status));return j;},function(){if(r.status===401)throw rejectAuth();throw new Error("서버에 연결하지 못했습니다.");});}).catch(function(e){if(e&&e.name==="Error")throw e;throw new Error("서버에 연결하지 못했습니다.");});}
 function syms(id){return $(id).value.split(/[,\\s]+/).map(function(s){return s.trim().toUpperCase();}).filter(Boolean).slice(0,20);}
 function renderHealth(h){
   h=h||{};
@@ -651,6 +670,8 @@ paintThemeButton();
 $("themeBtn").onclick=function(){applyTheme(currentTheme()==="dark"?"light":"dark");};
 navFromHash();
 fetch("/health").then(function(r){return r.json();}).then(renderHealth).catch(function(){$("st").innerHTML=badge("off","서버 연결 실패","상태 표시입니다. 이 화면에서는 주문하지 않습니다.");});
+migrateReadKey();
+if(key())showSavedKey();else showKeyForm();
 if(/[?&]sample=1/.test(location.search))sample();
 else if(key())loadLive();
 else idle();
@@ -702,9 +723,8 @@ $("runAnalysisBtn").onclick=function(){
     unlockActions();
   });
 };
-$("keySave").onclick=function(){try{sessionStorage.setItem("tisReadKey",$("key").value.trim());}catch(e){} $("key").value=""; $("keyMsg").textContent="확인 중…"; $("sampleBanner").hidden=true; api("/api/tis5/rules").then(function(){$("keyMsg").innerHTML='<span class="ok">읽기 키 확인됨</span>';loadLive();}).catch(function(e){$("keyMsg").innerHTML='<span class="bad">'+esc(e.message)+'</span>';});};
-$("keyClear").onclick=function(){try{sessionStorage.removeItem("tisReadKey");}catch(e){} $("keyMsg").textContent="지웠습니다";};
-if(key()&&!(/[?&]sample=1/.test(location.search)))$("keyMsg").innerHTML='<span class="ok">이 탭에 읽기 키가 있습니다</span>';
+$("keySave").onclick=function(){var value=$("key").value.trim();if(!value){$("keyMsg").textContent="읽기 키를 넣어 주세요";return;}storageSet(localStorage,value);if(storageGet(localStorage)===value)storageDrop(sessionStorage);$("key").value="";$("keyMsg").textContent="확인 중…";$("sampleBanner").hidden=true;api("/api/tis5/rules").then(function(){showSavedKey();loadLive();}).catch(function(e){if(!(e&&e.auth))$("keyMsg").innerHTML='<span class="bad">'+esc(e.message)+'</span>';});};
+$("keyClear").onclick=function(){forgetKey();showKeyForm();$("keyMsg").textContent="지웠습니다. 다시 넣어 저장할 수 있습니다.";try{$("key").focus();}catch(e){}};
 $("evalBtn").onclick=function(){var list=syms("evalSyms");if(!list.length){$("evalMsg").textContent="종목을 넣어 주세요";return;}var rows=[];$("evalOut").innerHTML="";$("evalMsg").textContent="0/"+list.length;
   list.reduce(function(p,s,i){return p.then(function(){return api("/api/tis5/evaluate",{symbol:s,refresh:true}).then(function(j){var sm=j.summary||{};var why=(j.why||[]).map(function(w){return w.summaryKo;}).filter(Boolean).join(" ");rows.push([esc(s),cell(sm.legacyScore&&sm.legacyScore.score),q(sm.legacyScore&&sm.legacyScore.quality),cell(sm.alpha&&sm.alpha.status),cell(sm.reversal256&&sm.reversal256.signal),esc(why)]);}).catch(function(e){rows.push([esc(s),'<span class="bad">'+esc(e.message)+'</span>',"","","",""]);}).then(function(){$("evalMsg").textContent=(i+1)+"/"+list.length;showMatrix("evalOut",["종목","TIS","품질","알파","256","이유"],rows,{label:"종목 평가",minWidth:720,wrap:[false,false,false,false,false,true]});});});},Promise.resolve());};
 $("scanBtn").onclick=function(){var list=syms("scanSyms");if(!list.length){$("scanMsg").textContent="종목을 넣어 주세요";return;} $("scanMsg").textContent="스캔 중…"; api("/api/scan/256",{symbols:list,refresh:true}).then(function(j){$("scanMsg").textContent="품질: "+(j.quality==="MEASURED"?"측정":j.quality==="PARTIAL"?"일부":j.quality==="UNMEASURED"||!j.quality?"미측정":j.quality);var rows=(j.results||[]).map(function(r){return [esc(r.symbol),cell(r.signal),q(r.quality),esc((r.why&&r.why.summaryKo)||""),cell((r.missing||[]).join(", "))];});showMatrix("scanOut",["종목","신호","품질","이유","부족한 자료"],rows,{label:"256 스캔",minWidth:720,wrap:[false,false,false,true,true],emptyTitle:"결과 없음",emptyBody:"스캔 결과가 없습니다."});}).catch(function(e){$("scanMsg").innerHTML='<span class="bad">'+esc(e.message)+'</span>';});};
