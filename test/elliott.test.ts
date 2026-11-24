@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bar } from "../src/analysis/bars.js";
 import { analyzeElliott, findPivots, zigzagThreshold } from "../src/analysis/elliott.js";
+import { ELLIOTT_HTML } from "../src/elliott-page.js";
 import { handleRequest } from "../src/server.js";
 import { testEnv } from "./helpers.js";
 
@@ -147,5 +148,222 @@ describe("elliott route", () => {
     const html = await response.text();
     expect(html).toContain("엘리엇 파동 후보");
     expect(html).not.toContain("/api/trade");
+    expect(html).toContain("이 브라우저에 저장돼요");
+    expect(html).toContain("키 지우기");
+    expect(html).not.toContain("이 탭을 닫으면");
+    expect(html).not.toContain("sessionStorage.setItem");
+    expect(html).not.toContain("TIS_TRADE_KEY");
+  });
+});
+
+const FIXTURE = "fixture-read-key";
+const OLDER = "older-tab-key";
+
+type MemoryStore = {
+  data: Record<string, string>;
+  getItem(name: string): string | null;
+  setItem(name: string, value: string): void;
+  removeItem(name: string): void;
+};
+
+type KeyEl = {
+  hidden: boolean;
+  value: string;
+  textContent: string;
+  className: string;
+  focused: boolean;
+  listeners: Record<string, (event: { preventDefault(): void }) => void>;
+  focus(): void;
+  addEventListener(type: string, fn: (event: { preventDefault(): void }) => void): void;
+};
+
+type ElliottHarness = {
+  key(): string;
+  migrateReadKey(): void;
+  forgetKey(): void;
+  fetchOne(symbol: string, refresh?: boolean): Promise<void>;
+  localStorage: MemoryStore;
+  sessionStorage: MemoryStore;
+  elements: Record<string, KeyEl>;
+  fetchCalls: Array<{ url: string; authorization: string }>;
+  fetchResult: { status: number; body: string };
+  state: { data: Record<string, { error?: { status?: number; code?: string } }> };
+};
+
+function memoryStore(initial: Record<string, string>, failSet = false): MemoryStore {
+  const data = { ...initial };
+  return {
+    data,
+    getItem(name) {
+      return Object.prototype.hasOwnProperty.call(data, name) ? (data[name] ?? null) : null;
+    },
+    setItem(name, value) {
+      if (failSet) throw new Error("storage blocked");
+      data[name] = String(value);
+    },
+    removeItem(name) {
+      delete data[name];
+    },
+  };
+}
+
+function sliceBetween(html: string, start: string, end: string): string {
+  const from = html.indexOf(start);
+  const to = html.indexOf(end, from + start.length);
+  if (from < 0 || to < 0) throw new Error(`elliott script is missing ${start}`);
+  return html.slice(from, to);
+}
+
+function bootElliottKey(localInit: Record<string, string> = {}, sessionInit: Record<string, string> = {}, failLocalSet = false): ElliottHarness {
+  const localStorage = memoryStore(localInit, failLocalSet);
+  const sessionStorage = memoryStore(sessionInit);
+  const elements: Record<string, KeyEl> = {};
+  const $ = (id: string): KeyEl => {
+    const existing = elements[id];
+    if (existing) return existing;
+    const created: KeyEl = {
+      hidden: id === "keyBox" || id === "keyClear",
+      value: "",
+      textContent: "",
+      className: "",
+      focused: false,
+      listeners: {},
+      focus() {
+        this.focused = true;
+      },
+      addEventListener(type, fn) {
+        this.listeners[type] = fn;
+      },
+    };
+    elements[id] = created;
+    return created;
+  };
+  const fetchCalls: Array<{ url: string; authorization: string }> = [];
+  const fetchResult = { status: 200, body: "{}" };
+  const body = [
+    "function renderList(){}",
+    "function renderView(){}",
+    sliceBetween(ELLIOTT_HTML, 'var READ_KEY="tisReadKey";', "function esc("),
+    'var st={sel:"BTC-USD",days:365,data:{},busy:{},watch:["BTC-USD"],filter:"all",cand:0,show:{}};',
+    sliceBetween(ELLIOTT_HTML, "function api(sym,refresh)", "function change("),
+    sliceBetween(ELLIOTT_HTML, "function fetchOne(s,refresh)", "function select("),
+    sliceBetween(ELLIOTT_HTML, '$("keyForm").addEventListener("submit"', "function color("),
+    "return {key:key,migrateReadKey:migrateReadKey,forgetKey:forgetKey,fetchOne:fetchOne,st:st};",
+  ].join("\n");
+  const factory = new Function(
+    "localStorage",
+    "sessionStorage",
+    "$",
+    "fetch",
+    body,
+  ) as (
+    localStorage: MemoryStore,
+    sessionStorage: MemoryStore,
+    $: (id: string) => KeyEl,
+    fetch: (url: string, init?: { headers?: { authorization?: string } }) => Promise<{ status: number; ok: boolean; text: () => Promise<string> }>,
+  ) => Pick<ElliottHarness, "key" | "migrateReadKey" | "forgetKey" | "fetchOne"> & { st: ElliottHarness["state"] };
+  const harness = factory(
+    localStorage,
+    sessionStorage,
+    $,
+    (url, init) => {
+      fetchCalls.push({ url, authorization: init?.headers?.authorization ?? "" });
+      return Promise.resolve({
+        status: fetchResult.status,
+        ok: fetchResult.status >= 200 && fetchResult.status < 300,
+        text: () => Promise.resolve(fetchResult.body),
+      });
+    },
+  );
+  return { ...harness, state: harness.st, localStorage, sessionStorage, elements, fetchCalls, fetchResult };
+}
+
+describe("elliott read key", () => {
+  it("shares the dashboard browser key and says so", () => {
+    expect(ELLIOTT_HTML).toContain('var READ_KEY="tisReadKey"');
+    expect(ELLIOTT_HTML).toContain("storageSet(localStorage,value)");
+    expect(ELLIOTT_HTML).toContain("이 브라우저에 저장돼요");
+    expect(ELLIOTT_HTML).toContain("키 지우기");
+    expect(ELLIOTT_HTML).toContain("r.status===401");
+    expect(ELLIOTT_HTML).toContain("e.status===429");
+    expect(ELLIOTT_HTML).not.toContain("sessionStorage.setItem");
+    expect(ELLIOTT_HTML).not.toContain("이 탭을 닫으면");
+    expect(ELLIOTT_HTML).not.toContain("TIS_TRADE_KEY");
+    const migrateAt = ELLIOTT_HTML.indexOf("migrateReadKey();");
+    const startAt = ELLIOTT_HTML.indexOf("function start(");
+    expect(migrateAt).toBeGreaterThan(0);
+    expect(startAt).toBeGreaterThan(migrateAt);
+  });
+
+  it("moves a tab key once and keeps a key already stored for the dashboard", () => {
+    const migrated = bootElliottKey({}, { tisReadKey: OLDER });
+    expect(migrated.key()).toBe(OLDER);
+    expect(migrated.localStorage.data.tisReadKey).toBe(OLDER);
+    expect(migrated.sessionStorage.data.tisReadKey).toBeUndefined();
+    expect(migrated.elements.keyForm?.hidden).toBe(true);
+    expect(migrated.elements.keyClear?.hidden).toBe(false);
+
+    const kept = bootElliottKey({ tisReadKey: FIXTURE }, { tisReadKey: OLDER });
+    expect(kept.localStorage.data.tisReadKey).toBe(FIXTURE);
+    expect(kept.sessionStorage.data.tisReadKey).toBeUndefined();
+    expect(kept.key()).toBe(FIXTURE);
+  });
+
+  it("leaves the tab key in place when localStorage cannot store it", () => {
+    const blocked = bootElliottKey({}, { tisReadKey: OLDER }, true);
+    expect(blocked.key()).toBe("");
+    expect(blocked.localStorage.data.tisReadKey).toBeUndefined();
+    expect(blocked.sessionStorage.data.tisReadKey).toBe(OLDER);
+  });
+
+  it("saves a trimmed key and clears it without showing the value", () => {
+    const harness = bootElliottKey();
+    harness.elements.keyForm?.listeners.submit?.({ preventDefault() {} });
+    harness.elements.key.value = "   ";
+    harness.elements.keyForm?.listeners.submit?.({ preventDefault() {} });
+    expect(harness.localStorage.data.tisReadKey).toBeUndefined();
+    expect(harness.elements.keyMsg?.textContent).toContain("넣어 주세요");
+
+    harness.elements.key.value = `  ${FIXTURE}  `;
+    harness.fetchResult.status = 200;
+    harness.fetchResult.body = JSON.stringify({ bars: [], analysis: { candidates: [] } });
+    harness.elements.keyForm?.listeners.submit?.({ preventDefault() {} });
+    expect(harness.localStorage.data.tisReadKey).toBe(FIXTURE);
+    expect(harness.sessionStorage.data.tisReadKey).toBeUndefined();
+    expect(harness.elements.key.value).toBe("");
+    expect(harness.elements.keyForm?.hidden).toBe(true);
+    expect(harness.elements.keyClear?.hidden).toBe(false);
+    expect(harness.fetchCalls[0]?.url).toContain("refresh=1");
+    expect(harness.fetchCalls[0]?.authorization).toBe(`Bearer ${FIXTURE}`);
+
+    harness.elements.keyClear?.listeners.click?.({ preventDefault() {} });
+    expect(harness.key()).toBe("");
+    expect(harness.elements.keyForm?.hidden).toBe(false);
+    expect(harness.elements.keyClear?.hidden).toBe(true);
+    expect(harness.elements.key.focused).toBe(true);
+    expect(harness.elements.keyMsg?.textContent).toContain("지웠습니다");
+  });
+
+  it("clears the shared key on 401 and keeps it on 429", async () => {
+    const denied = bootElliottKey({ tisReadKey: FIXTURE });
+    denied.fetchResult.status = 401;
+    denied.fetchResult.body = JSON.stringify({ error: "AUTH_FAILED" });
+    await denied.fetchOne("BTC-USD", true);
+    expect(denied.key()).toBe("");
+    expect(denied.localStorage.data.tisReadKey).toBeUndefined();
+    expect(denied.elements.keyForm?.hidden).toBe(false);
+    expect(denied.elements.keyClear?.hidden).toBe(true);
+    expect(denied.elements.keyMsg?.textContent).toContain("다시 넣어 주세요");
+    expect(denied.fetchCalls[0]?.authorization).toBe(`Bearer ${FIXTURE}`);
+
+    const slow = bootElliottKey({ tisReadKey: FIXTURE });
+    slow.fetchResult.status = 429;
+    slow.fetchResult.body = JSON.stringify({ error: "SLOW" });
+    await slow.fetchOne("BTC-USD", true);
+    expect(slow.key()).toBe(FIXTURE);
+    expect(slow.localStorage.data.tisReadKey).toBe(FIXTURE);
+    expect(slow.elements.keyForm?.hidden).toBe(true);
+    expect(slow.elements.keyClear?.hidden).toBe(false);
+    expect(slow.state.data["BTC-USD"]?.error?.status).toBe(429);
   });
 });
