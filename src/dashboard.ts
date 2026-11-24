@@ -1,5 +1,6 @@
 // TIS 대시보드 (보기·분석 전용). 주문·잔고·정지 해제 버튼은 넣지 않는다.
-// 읽기 키는 브라우저 탭(sessionStorage)에만 두고 Authorization 헤더로 보낸다. 서버·주소창에 남기지 않는다.
+// 읽기 키는 브라우저 탭(sessionStorage tisReadKey)에만 두고 Authorization 헤더로 보낸다.
+// 분석 실행도 그 읽기 키만 쓴다. 거래 키는 이 페이지에 두지 않는다. 서버·주소창에 남기지 않는다.
 // 주의: 아래 HTML은 TS 템플릿 문자열이라 스크립트에서 백틱과 ${} 를 쓰지 않는다.
 export const DASHBOARD_HTML = `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
@@ -163,6 +164,10 @@ input,textarea{background:var(--surface);border:1px solid var(--line-strong);bor
 textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px;line-height:1.45}
 .btn{appearance:none;border:1px solid transparent;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:8px 12px;font-weight:700;font-size:var(--fs);min-height:40px}
 .btn:hover{background:var(--accent-hover)}
+.btn:disabled{opacity:.55;cursor:progress}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--elev)}
+.actions .asof{margin:0}
+.actions .hint{flex:1 1 100%;margin:0}
 .btn.sub{background:var(--surface);color:var(--ink);border-color:var(--line-strong)}
 .btn.sub:hover{background:var(--surface-3)}
 .icon-btn{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line-strong);background:var(--surface);border-radius:6px;color:var(--ink);padding:0}
@@ -314,6 +319,13 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
   <div class="loadbar" id="loadBar" hidden></div>
 </header>
 <main id="main">
+<div class="actions" id="actions">
+  <button type="button" class="btn" id="runAnalysisBtn" aria-describedby="actionHint">분석 실행</button>
+  <button type="button" class="btn sub" id="refreshSignalsBtn" aria-describedby="actionHint">신호 조회</button>
+  <p class="asof num" id="signalAsOf">신호 시각 없음</p>
+  <p class="hint" id="actionHint">분석 실행은 평일 07:30 분석과 같습니다. 신호를 기록할 뿐 주문은 넣지 않습니다. 읽기 키가 필요합니다.</p>
+  <p class="msg" id="actionMsg" role="status"></p>
+</div>
 <div id="sampleBanner" class="banner info" role="status" hidden><div><strong>예시 데이터</strong><p>실제 잔고·시세가 아닙니다. 읽기 키를 저장하면 이 탭의 캐시를 불러옵니다.</p></div></div>
 <div id="errBanner" class="banner err" role="alert" hidden><div><strong>불러오지 못함</strong><p id="errText"></p></div><button type="button" class="btn sub" id="retryBtn">다시 시도</button></div>
 <section class="block" id="status">
@@ -574,15 +586,17 @@ function sample(){
     {ticker:"005930",side:"buy",quantity:10,price:null,time:"2026-11-16T06:00:00Z",mode:"paper",strategy:"",realizedPnl:null,unrealizedPnl:null,whySummaryKo:"체결가 없음"},
     {ticker:"SOXL",side:"buy",quantity:4,price:32,time:"2026-11-15T15:10:00Z",mode:"paper",strategy:"256",realizedPnl:4,unrealizedPnl:1.5,whySummaryKo:"예시 진입"}
   ],{count:3,winRate:2/3,avgPnl:3});
+  markSignals("2026-11-19T06:30:00.000Z");
 }
 function clearErr(){$("errBanner").hidden=true;$("errText").textContent="";}
 function showErr(msg){$("errBanner").hidden=false;$("errText").textContent=msg||"불러오지 못했습니다";}
 function setLoading(on){cache.loading=on;$("loadBar").hidden=!on;$("main").setAttribute("aria-busy",on?"true":"false");if(on)renderKpis();}
+function markSignals(v){var text=fmtWhen(v);$("signalAsOf").textContent=text?("신호 조회 "+text+" KST"):"신호 시각 없음";}
 function loadLive(){
   clearErr();setLoading(true);
   if(!cache.macro)emptyAll("불러오는 중…","캐시를 읽고 있습니다.");
   Promise.all([api("/api/macro"),api("/api/signals/stats"),api("/api/signals/recent"),api("/api/journal"),api("/api/journal/stats")]).then(function(all){
-    setLoading(false);renderMacro(all[0]);renderHits(all[1]);renderSignals(all[2].signals||[]);renderJournal(all[3].trades||[],all[4]);
+    setLoading(false);renderMacro(all[0]);renderHits(all[1]);renderSignals(all[2].signals||[]);renderJournal(all[3].trades||[],all[4]);markSignals(new Date().toISOString());
   }).catch(function(e){setLoading(false);showErr(e.message);$("regimeText").textContent=e.message;emptyAll("불러오지 못함",e.message);});
 }
 function idle(){
@@ -590,7 +604,8 @@ function idle(){
   emptyAll("읽기 키가 없습니다","이 탭에 읽기 키를 저장하면 캐시를 불러옵니다. 예시가 필요하면 주소 끝에 ?sample=1 을 붙이세요.");
   $("regimeText").textContent="읽기 키를 저장하면 매크로 국면을 불러옵니다.";
 }
-function api(path,body){if(!key())return Promise.reject(new Error("읽기 키를 먼저 저장하세요"));return fetch(path,{method:body?"POST":"GET",headers:Object.assign({authorization:"Bearer "+key()},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error==="AUTH_FAILED"?"읽기 키가 맞지 않습니다":j.error==="KEYS_NOT_CONFIGURED"?"서버에 키가 아직 없습니다":(j.error||("오류 "+r.status)));return j;});});}
+function explain(j,status){var code=j&&j.error;if(code==="AUTH_FAILED"||code==="AUTH_REQUIRED")return "읽기 키가 맞지 않습니다";if(code==="KEYS_NOT_CONFIGURED")return "서버에 키가 아직 없습니다";if(code==="KEYS_MUST_DIFFER")return "서버 키 설정이 올바르지 않습니다";if(code==="ANALYSIS_COOLDOWN")return (j&&j.messageKo)||"잠시 뒤에 다시 실행할 수 있습니다.";return (j&&j.messageKo)||code||("오류 "+status);}
+function api(path,body){if(!key())return Promise.reject(new Error("읽기 키를 먼저 저장하세요"));return fetch(path,{method:body?"POST":"GET",headers:Object.assign({authorization:"Bearer "+key()},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(explain(j,r.status));return j;});}).catch(function(e){if(e&&e.name==="Error")throw e;throw new Error("서버에 연결하지 못했습니다.");});}
 function syms(id){return $(id).value.split(/[,\\s]+/).map(function(s){return s.trim().toUpperCase();}).filter(Boolean).slice(0,20);}
 function renderHealth(h){
   h=h||{};
@@ -639,7 +654,54 @@ fetch("/health").then(function(r){return r.json();}).then(renderHealth).catch(fu
 if(/[?&]sample=1/.test(location.search))sample();
 else if(key())loadLive();
 else idle();
+var actionBusy=false;
+function lockActions(){actionBusy=true;$("runAnalysisBtn").disabled=true;$("refreshSignalsBtn").disabled=true;$("actions").setAttribute("aria-busy","true");}
+function unlockActions(){actionBusy=false;$("runAnalysisBtn").disabled=false;$("refreshSignalsBtn").disabled=false;$("runAnalysisBtn").textContent="분석 실행";$("refreshSignalsBtn").textContent="신호 조회";$("actions").setAttribute("aria-busy","false");}
+function refreshSignals(preserve){
+  if(actionBusy)return Promise.resolve();
+  if(!key()){$("actionMsg").textContent="읽기 키를 먼저 저장하세요";return Promise.resolve();}
+  lockActions();
+  $("refreshSignalsBtn").textContent="조회 중…";
+  if(!preserve)$("actionMsg").textContent="신호를 불러오는 중…";
+  $("sigTable").innerHTML='<div class="empty" role="status"><strong>신호를 불러오는 중…</strong><p>저장된 신호를 다시 읽고 있습니다.</p></div>';
+  return Promise.all([api("/api/signals/recent"),api("/api/signals/stats")]).then(function(all){
+    var list=all[0].signals||[];
+    renderHits(all[1]);
+    renderSignals(list);
+    markSignals(new Date().toISOString());
+    if(!preserve){
+      if(!list.length)$("actionMsg").textContent="저장된 신호가 없습니다.";
+      else $("actionMsg").innerHTML='<span class="ok">신호 '+list.length+'건을 불러왔습니다.</span>';
+    }
+  }).catch(function(e){
+    var msg=e&&e.message?e.message:"신호를 불러오지 못했습니다";
+    setTable("sigTable",[{id:"c",label:"신호"}],[],{emptyTitle:"신호를 불러오지 못했습니다",emptyBody:msg,label:"최근 신호"});
+    if(preserve)$("actionMsg").innerHTML=$("actionMsg").innerHTML+' <span class="bad">'+esc(msg)+'</span>';
+    else $("actionMsg").innerHTML='<span class="bad">'+esc(msg)+'</span>';
+  }).then(function(){unlockActions();});
+}
 $("retryBtn").onclick=function(){if(key())loadLive();else $("errText").textContent="읽기 키를 먼저 저장하세요";};
+$("refreshSignalsBtn").onclick=function(){refreshSignals(false);};
+$("runAnalysisBtn").onclick=function(){
+  if(actionBusy)return;
+  if(!key()){$("actionMsg").textContent="읽기 키를 먼저 저장하세요";return;}
+  lockActions();
+  $("runAnalysisBtn").textContent="분석 중…";
+  $("actionMsg").textContent="분석을 실행하는 중… 주문은 넣지 않습니다.";
+  api("/api/analysis/run",{}).then(function(j){
+    if(j.orderPlaced||j.ordersAttempted){$("actionMsg").innerHTML='<span class="bad">주문 여부가 비어 있지 않습니다. 기록을 확인하세요.</span>';unlockActions();return;}
+    var when=j.finishedAt?fmtWhen(j.finishedAt)+" KST":"";
+    var macroNote=j.macro===false?" 매크로 갱신은 실패했습니다.":"";
+    var nText=(j.signalsUpdated===null||j.signalsUpdated===undefined)?"미측정":String(j.signalsUpdated);
+    var wText=(j.warmed===null||j.warmed===undefined)?"미측정":String(j.warmed);
+    $("actionMsg").innerHTML='<span class="ok">분석을 마쳤습니다.'+(when?(" "+esc(when)+"."):"")+esc(macroNote)+" 성과를 갱신한 신호 "+esc(nText)+"건, 시세 캐시 "+esc(wText)+"종목. 주문은 없습니다.</span>";
+    unlockActions();
+    return refreshSignals(true);
+  }).catch(function(e){
+    $("actionMsg").innerHTML='<span class="bad">'+esc(e&&e.message?e.message:"분석을 마치지 못했습니다")+'</span>';
+    unlockActions();
+  });
+};
 $("keySave").onclick=function(){try{sessionStorage.setItem("tisReadKey",$("key").value.trim());}catch(e){} $("key").value=""; $("keyMsg").textContent="확인 중…"; $("sampleBanner").hidden=true; api("/api/tis5/rules").then(function(){$("keyMsg").innerHTML='<span class="ok">읽기 키 확인됨</span>';loadLive();}).catch(function(e){$("keyMsg").innerHTML='<span class="bad">'+esc(e.message)+'</span>';});};
 $("keyClear").onclick=function(){try{sessionStorage.removeItem("tisReadKey");}catch(e){} $("keyMsg").textContent="지웠습니다";};
 if(key()&&!(/[?&]sample=1/.test(location.search)))$("keyMsg").innerHTML='<span class="ok">이 탭에 읽기 키가 있습니다</span>';

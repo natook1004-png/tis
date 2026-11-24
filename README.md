@@ -69,6 +69,8 @@ curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/macro
 curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/signals/recent
 
 curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/signals/stats
+
+curl -X POST -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/analysis/run
 ```
 
 ### 엘리엇 파동 후보 (보기 전용)
@@ -81,6 +83,8 @@ curl -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/signals/stats
 - 일봉이 60개 미만이면 `UNMEASURED`, 200개 미만이면 `PARTIAL`입니다. 주문과 연결되지 않습니다.
 
 `GET /api/macro`와 시그널 경로는 읽기 키가 필요합니다. `/health`만 인증 없이 두고, 시세·국면은 공개하지 않습니다. 매크로 응답이 없으면 그 요청에서 한 번 계산해 KV `macro:panel:v1`에 넣습니다. 평일 22:30 UTC 크론도 같은 캐시를 갱신하고, 만기된 시그널의 5/20/60 거래일 성과를 채웁니다. 이 크론은 주문을 만들지 않습니다.
+
+대시보드의 **신호 조회**는 `GET /api/signals/recent`와 `GET /api/signals/stats`만 다시 읽습니다. **분석 실행**은 `POST /api/analysis/run`입니다. 인증은 다른 분석 API와 같은 읽기 범위(`Authorization: Bearer <TIS_READ_KEY>`, 거래 키도 읽기 범위로는 통과)입니다. 화면은 이 탭의 읽기 키(`sessionStorage`의 `tisReadKey`)만 보내며 거래 키는 브라우저에 두지 않습니다. 이 경로는 `runAnalysisCron`만 호출합니다. 브로커를 만들지 않고 `handleScheduled`·`runAutoTrade`·`submitOrder`로 가지 않습니다. 응답은 `analysisOnly: true`, `ordersAttempted: 0`, `orderPlaced: false`입니다. 서버의 `tradingMode`·`tradeExecution`이 켜져 있어도 이 요청의 주문 횟수는 0입니다. 직전 실행 후 5분(`ANALYSIS_RUN_COOLDOWN_MS`) 안에는 `429 ANALYSIS_COOLDOWN`과 `Retry-After`를 반환합니다. 인증에 실패한 요청은 쿨다운을 차지하지 않습니다. 새 시크릿은 없습니다.
 
 매크로 항목은 VIX, 미국 10년-2년, 하이일드 스프레드, WALCL·지급준비금·RRP·TGA, 순유동성(WALCL−TGA−RRP, RRP는 10억 달러 단위를 100만 달러로 환산), S&P500·나스닥·코스피·코스닥의 52주 고점 대비 낙폭, 원/달러입니다. 값이 없으면 `null`입니다. 국면 기준은 응답의 설명 문장과 `src/macro/regime.ts`의 `REGIME_THRESHOLDS`에 있습니다. 종합 점수는 VIX, 금리차, 하이일드, 순유동성 4주 변화, 네 지수 낙폭, 원/달러 20거래일 변화를 위험선호 +1, 중립 0, 위험회피 -1로 평균합니다. 총자산 수준 자체는 점수에 넣지 않습니다.
 
