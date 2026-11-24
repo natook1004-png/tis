@@ -1,6 +1,7 @@
 // 엘리엇 파동 후보 화면 (보기·분석 전용). 주문·잔고 기능은 넣지 않는다.
 // 화면 구성(왼쪽 관심 종목 + 오른쪽 주·대안 카운트 카드 + 차트 위 파동선)은 Grok 초안(엘리엇 보드)을 참고했다.
-// 시세는 실제 일봉(/api/elliott)만 쓴다. 읽기 키는 이 탭(sessionStorage)에만 둔다.
+// 시세는 실제 일봉(/api/elliott)만 쓴다. 읽기 키는 대시보드와 같은 이 브라우저 저장(localStorage tisReadKey)이다.
+// 예전 탭 저장(sessionStorage)이 있으면 한 번 옮긴다. 401이면 지우고 다시 묻는다. 429이면 키를 둔다.
 // 주의: 아래 HTML은 TS 템플릿 문자열이라 스크립트에서 백틱과 달러-중괄호를 쓰지 않는다.
 export const ELLIOTT_HTML = `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -44,6 +45,11 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:5px 4px;b
 .pill.pass{color:var(--ok);border-color:#3fb95066}.pill.fail{color:var(--bad);border-color:#f8514966}.pill.guide{color:var(--muted)}
 .note{font-size:12px;color:var(--muted);margin-top:10px}
 .keybox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.keyform{display:flex;gap:8px;align-items:center}
+.keyform .in{flex:1 1 160px;min-width:0}
+.text-btn{appearance:none;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;line-height:1.4;text-decoration:underline;text-underline-offset:3px;padding:2px 0;min-height:32px;cursor:pointer}
+.text-btn:hover{color:var(--ink)}
+#keyBox[hidden],#keyForm[hidden],#keyClear[hidden]{display:none !important}
 .empty{padding:40px 16px;text-align:center;color:var(--muted)}
 @media(max-width:820px){.wrap{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line);max-height:none}#list{display:flex;gap:8px;overflow-x:auto}#list .grp{display:none}#list .item{min-width:170px;margin:0}.grid2{grid-template-columns:1fr}.price{font-size:20px}}
 </style></head><body>
@@ -57,8 +63,9 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:5px 4px;b
 <div id="list"></div>
 </aside>
 <main>
-<div class="keybox" id="keyBox" hidden><b>읽기 키</b><div class="hint">[새로 받기](캐시를 건너뛰고 시세를 다시 받기)에만 필요합니다. 평소 보기는 키 없이 됩니다. 이 탭을 닫으면 지워집니다.</div>
-<form id="keyForm" style="display:flex;gap:8px"><input id="key" class="in" type="password" autocomplete="current-password" placeholder="읽기 키"><button class="btn" type="submit">저장</button></form><div class="hint bad" id="keyMsg"></div></div>
+<div class="keybox" id="keyBox" hidden><b>읽기 키</b><div class="hint" id="keyHint">[새로 받기](캐시를 건너뛰고 시세를 다시 받기)에만 필요합니다. 평소 보기는 키 없이 됩니다. 이 브라우저에 저장돼요.</div>
+<form id="keyForm" class="keyform"><input id="key" class="in" type="password" autocomplete="current-password" placeholder="읽기 키" aria-label="읽기 키"><button class="btn" type="submit">저장</button></form>
+<button type="button" class="text-btn" id="keyClear" hidden>키 지우기</button><div class="hint" id="keyMsg"></div></div>
 <div id="view"><div class="empty">왼쪽에서 종목을 고르세요.</div></div>
 </main></div>
 <script>
@@ -69,20 +76,28 @@ var DEFAULT=["BTC-USD","ETH-USD","SOL-USD","XRP-USD","005930","000660","^KS11","
 var st={watch:load("tisElliottWatch",DEFAULT),filter:"all",sel:null,days:365,cand:0,show:{wave:true,lv:true,vol:true,zig:false},data:{},busy:{}};
 function load(k,d){try{var v=JSON.parse(localStorage.getItem(k)||"null");return Array.isArray(v)&&v.length?v:d.slice();}catch(e){return d.slice();}}
 function save(){try{localStorage.setItem("tisElliottWatch",JSON.stringify(st.watch));}catch(e){}}
-function key(){try{return sessionStorage.getItem("tisReadKey")||"";}catch(e){return "";}}
+var READ_KEY="tisReadKey";
+function storageGet(store){try{return store.getItem(READ_KEY)||"";}catch(e){return "";}}
+function storageSet(store,value){try{store.setItem(READ_KEY,value);}catch(e){}}
+function storageDrop(store){try{store.removeItem(READ_KEY);}catch(e){}}
+function migrateReadKey(){var saved=storageGet(localStorage);var old=storageGet(sessionStorage);if(!saved&&old){storageSet(localStorage,old);saved=storageGet(localStorage);}if(old&&saved)storageDrop(sessionStorage);}
+function key(){return storageGet(localStorage);}
+function forgetKey(){storageDrop(localStorage);storageDrop(sessionStorage);}
+function showSavedKey(){$("keyBox").hidden=false;$("keyForm").hidden=true;$("keyClear").hidden=false;$("key").value="";$("keyMsg").className="hint ok";$("keyMsg").textContent="이 브라우저에 읽기 키가 있습니다";}
+function showKeyForm(){$("keyBox").hidden=false;$("keyForm").hidden=false;$("keyClear").hidden=true;}
+function promptKey(msg){showKeyForm();$("keyMsg").className="hint bad";$("keyMsg").textContent=msg||"";try{$("key").focus();}catch(e){}}
 function esc(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});}
 function mkt(s){if(/-USD$|-KRW$|-USDT$/.test(s))return "coin";if(/^[0-9]{6}/.test(s)||/^\\^KS|^\\^KQ/.test(s))return "kr";return "us";}
 function cur(s){return mkt(s)==="kr"?"KRW":"USD";}
 function fmt(n,s){if(n==null||!isFinite(n))return "—";var a=Math.abs(n),d=cur(s)==="KRW"?0:a>=1000?0:a>=1?2:4;return n.toLocaleString(cur(s)==="KRW"?"ko-KR":"en-US",{minimumFractionDigits:d,maximumFractionDigits:d});}
 function pct(n){return n==null||!isFinite(n)?"—":(n>0?"+":"")+(n*100).toFixed(2)+"%";}
-function api(sym,refresh){var k=key();if(refresh&&!k)return Promise.reject(new Error("NO_KEY"));return fetch("/api/elliott?symbol="+encodeURIComponent(sym)+"&days="+st.days+(refresh?"&refresh=1":""),{headers:k?{authorization:"Bearer "+k}:{}}).then(function(r){return r.text().then(function(t){var j;try{j=JSON.parse(t);}catch(x){var e0=new Error("NOT_JSON");e0.code="NOT_JSON";throw e0;}if(!r.ok){var e=new Error(j.error||("HTTP "+r.status));e.code=j.error;throw e;}return j;});});}
-function errText(e){var c=e&&(e.code||e.message);return c==="NOT_JSON"?"서버 응답 시간이 초과됐습니다. 잠시 뒤 다시 시도하세요":c==="NO_KEY"?"[새로 받기]는 읽기 키가 필요합니다. 위 칸에 넣어 주세요":c==="AUTH_FAILED"?"읽기 키가 맞지 않습니다. 다시 넣어 주세요":c==="KEYS_NOT_CONFIGURED"?"서버에 키가 아직 설정되지 않았습니다":"불러오지 못했습니다("+esc(c||"오류")+"). 잠시 뒤 다시 시도하세요";}
+function api(sym,refresh){var k=key();if(refresh&&!k){var nk=new Error("NO_KEY");nk.code="NO_KEY";return Promise.reject(nk);}return fetch("/api/elliott?symbol="+encodeURIComponent(sym)+"&days="+st.days+(refresh?"&refresh=1":""),{headers:k?{authorization:"Bearer "+k}:{}}).then(function(r){return r.text().then(function(t){var j=null;try{j=JSON.parse(t);}catch(x){j=null;}if(r.status===401){var ae=new Error("AUTH_FAILED");ae.code=(j&&j.error)||"AUTH_FAILED";ae.status=401;throw ae;}if(!r.ok){var e=new Error((j&&j.error)||("HTTP "+r.status));e.code=(j&&j.error)||("HTTP "+r.status);e.status=r.status;throw e;}if(j==null){var e0=new Error("NOT_JSON");e0.code="NOT_JSON";e0.status=r.status;throw e0;}return j;});});}
+function errText(e){var c=e&&(e.code||e.message);if(e&&e.status===429)return "잠시 뒤에 다시 시도하세요.";return c==="NOT_JSON"?"서버 응답 시간이 초과됐습니다. 잠시 뒤 다시 시도하세요":c==="NO_KEY"?"[새로 받기]는 읽기 키가 필요합니다. 위 칸에 넣어 주세요":c==="AUTH_FAILED"||c==="AUTH_REQUIRED"?"읽기 키가 맞지 않습니다. 다시 넣어 주세요":c==="KEYS_NOT_CONFIGURED"?"서버에 키가 아직 설정되지 않았습니다":"불러오지 못했습니다("+esc(c||"오류")+"). 잠시 뒤 다시 시도하세요";}
 function change(d){var b=d&&d.bars;if(!b||b.length<2)return null;return b[b.length-1][4]/b[b.length-2][4]-1;}
 function spark(d){var b=d&&d.bars;if(!b||b.length<2)return "";var s=b.slice(-60).map(function(x){return x[4];}),mn=Math.min.apply(null,s),mx=Math.max.apply(null,s),w=64,h=18;var p=s.map(function(v,i){return (i/(s.length-1)*w).toFixed(1)+","+(h-(mx>mn?(v-mn)/(mx-mn):.5)*h).toFixed(1);}).join(" ");var c=s[s.length-1]>=s[0]?"var(--up)":"var(--dn)";return '<svg width="64" height="18" aria-hidden="true"><polyline fill="none" stroke="'+c+'" stroke-width="1.2" points="'+p+'"/></svg>';}
 function renderList(){var html="",groups=[["coin","코인"],["kr","한국"],["us","미국"]];groups.forEach(function(g){var items=st.watch.filter(function(s){return mkt(s)===g[0]&&(st.filter==="all"||st.filter===g[0]);});if(!items.length)return;html+='<div class="hint grp">'+g[1]+'</div>';items.forEach(function(s){var d=st.data[s],c=change(d),top=d&&d.analysis&&d.analysis.candidates&&d.analysis.candidates[0];html+='<div class="item'+(s===st.sel?" on":"")+'" role="button" tabindex="0" data-s="'+esc(s)+'"><div class="r1"><span class="num"><b>'+esc(s)+'</b></span><span class="num '+(c==null?"mut":c>=0?"up":"dn")+'">'+pct(c)+'</span></div><div class="r1"><span class="nm">'+esc(NAMES[s]||"")+'</span>'+spark(d)+'</div><div class="st"><span>'+(st.busy[s]?'<span class="mut">불러오는 중…</span>':top?esc(top.stage):d?'<span class="mut">후보 없음</span>':'<span class="mut">—</span>')+'</span><span><span class="num mut">'+(top?top.confidence:"")+'</span> <span class="x" role="button" tabindex="0" data-del="'+esc(s)+'" aria-label="'+esc(s)+' 목록에서 빼기">×</span></span></div></div>';});});$("list").innerHTML=html||'<div class="hint">이 묶음에 종목이 없습니다. 위 칸에 추가하세요.</div>';}
-function fetchOne(s,refresh){st.busy[s]=true;renderList();return api(s,refresh).then(function(j){st.data[s]=j;}).catch(function(e){st.data[s]={error:e};if(e.code==="AUTH_FAILED"||e.message==="NO_KEY")showKey(errText(e));}).then(function(){st.busy[s]=false;renderList();if(s===st.sel)renderView();});}
+function fetchOne(s,refresh){st.busy[s]=true;renderList();return api(s,refresh).then(function(j){st.data[s]=j;}).catch(function(e){st.data[s]={error:e};if(e&&e.status===401){forgetKey();promptKey(errText(e));}else if(e&&(e.code==="NO_KEY"||e.message==="NO_KEY"))promptKey(errText(e));}).then(function(){st.busy[s]=false;renderList();if(s===st.sel)renderView();});}
 function select(s){st.sel=s;st.cand=0;renderList();renderView();if(!st.data[s]||st.data[s].days!==st.days)fetchOne(s);}
-function showKey(msg){$("keyBox").hidden=false;$("keyMsg").textContent=msg||"";}
 function renderView(){var s=st.sel,d=st.data[s];if(!s){$("view").innerHTML='<div class="empty">왼쪽에서 종목을 고르세요.</div>';return;}
  if(!d||st.busy[s]&&!d.bars){$("view").innerHTML='<div class="empty">'+esc(s)+' 일봉과 파동 후보를 계산하는 중…</div>';return;}
  if(d.error){$("view").innerHTML='<div class="empty bad">'+errText(d.error)+'</div><div style="text-align:center"><button class="btn" id="retry">다시 시도</button></div>';$("retry").onclick=function(){fetchOne(s);};return;}
@@ -123,12 +138,15 @@ function chart(d,cand,cs){var b=d.bars||[];if(!b.length)return '<div class="empt
 function wireChart(d){var box=$("chart");if(!box)return;var svg=box.querySelector("svg"),tip=$("tip"),cross=document.getElementById("cross");if(!svg||!G.b)return;
  function move(ev){var r=svg.getBoundingClientRect(),sx=(ev.clientX-r.left)/r.width*G.W,i=Math.floor((sx-G.pl)/G.cw);if(i<0||i>=G.n){tip.style.display="none";cross.setAttribute("visibility","hidden");return;}var x=G.b[i];cross.setAttribute("x1",G.pl+(i+.5)*G.cw);cross.setAttribute("x2",G.pl+(i+.5)*G.cw);cross.setAttribute("visibility","visible");tip.innerHTML=esc(x[0])+' · 시 '+fmt(x[1],G.s)+' 고 '+fmt(x[2],G.s)+' 저 '+fmt(x[3],G.s)+' 종 '+fmt(x[4],G.s);tip.style.display="block";var left=ev.clientX-box.getBoundingClientRect().left+12;tip.style.left=Math.min(left,box.clientWidth-tip.offsetWidth-4)+"px";tip.style.top="6px";}
  svg.addEventListener("mousemove",move);svg.addEventListener("mouseleave",function(){tip.style.display="none";cross.setAttribute("visibility","hidden");});}
-$("view").addEventListener("click",function(e){var t=e.target.closest("[data-c],[data-d],[data-t],#refresh");if(!t)return;if(t.dataset.c!=null){st.cand=+t.dataset.c;renderView();}else if(t.dataset.d){st.days=+t.dataset.d;fetchOne(st.sel);renderView();}else if(t.dataset.t){st.show[t.dataset.t]=!st.show[t.dataset.t];renderView();}else if(t.id==="refresh"){if(!key()){showKey("[새로 받기]는 읽기 키가 필요합니다");return;}fetchOne(st.sel,true);}});
+$("view").addEventListener("click",function(e){var t=e.target.closest("[data-c],[data-d],[data-t],#refresh");if(!t)return;if(t.dataset.c!=null){st.cand=+t.dataset.c;renderView();}else if(t.dataset.d){st.days=+t.dataset.d;fetchOne(st.sel);renderView();}else if(t.dataset.t){st.show[t.dataset.t]=!st.show[t.dataset.t];renderView();}else if(t.id==="refresh"){if(!key()){promptKey("[새로 받기]는 읽기 키가 필요합니다. 위 칸에 넣어 주세요.");return;}fetchOne(st.sel,true);}});
 $("list").addEventListener("click",function(e){var del=e.target.closest("[data-del]");if(del){e.stopPropagation();var s=del.dataset.del;st.watch=st.watch.filter(function(x){return x!==s;});save();if(st.sel===s){st.sel=null;renderView();}renderList();return;}var it=e.target.closest("[data-s]");if(it)select(it.dataset.s);});
 $("list").addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){var dl=e.target.closest("[data-del]");if(dl){e.preventDefault();dl.click();return;}var it=e.target.closest("[data-s]");if(it){e.preventDefault();select(it.dataset.s);}}});
 $("tabs").addEventListener("click",function(e){var t=e.target.closest("[data-f]");if(!t)return;st.filter=t.dataset.f;[].forEach.call($("tabs").children,function(b){b.classList.toggle("on",b===t);});renderList();});
 $("addForm").addEventListener("submit",function(e){e.preventDefault();var s=$("add").value.trim().toUpperCase();if(!/^[A-Z0-9.^=-]{1,16}$/.test(s)){$("listHint").textContent="종목 형식이 맞지 않습니다. 예) BTC-USD, 005930, NVDA";return;}if(st.watch.indexOf(s)<0){st.watch.unshift(s);save();}$("add").value="";$("listHint").textContent="관심 종목은 이 브라우저에만 저장됩니다.";select(s);});
-$("keyForm").addEventListener("submit",function(e){e.preventDefault();try{sessionStorage.setItem("tisReadKey",$("key").value.trim());}catch(x){}$("key").value="";$("keyBox").hidden=true;if(st.sel)fetchOne(st.sel,true);});
+$("keyForm").addEventListener("submit",function(e){e.preventDefault();var value=$("key").value.trim();if(!value){$("keyMsg").className="hint bad";$("keyMsg").textContent="읽기 키를 넣어 주세요";return;}storageSet(localStorage,value);if(storageGet(localStorage)===value)storageDrop(sessionStorage);$("key").value="";showSavedKey();if(st.sel)fetchOne(st.sel,true);});
+$("keyClear").addEventListener("click",function(){forgetKey();promptKey("지웠습니다. 다시 넣어 저장할 수 있습니다.");$("keyMsg").className="hint";});
+migrateReadKey();
+if(key())showSavedKey();
 function color(gl){document.body.classList.toggle("global",gl);$("cGl").classList.toggle("on",gl);$("cKr").classList.toggle("on",!gl);try{localStorage.setItem("tisElliottColor",gl?"global":"kr");}catch(e){}}
 $("cKr").onclick=function(){color(false);};$("cGl").onclick=function(){color(true);};
 try{if(localStorage.getItem("tisElliottColor")==="global")color(true);}catch(e){}
