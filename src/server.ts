@@ -22,6 +22,7 @@ import type { Broker, OrderSide, OrderType } from "./trading/types.js";
 import { dashboardResponse } from "./dashboard.js";
 import { analyzeElliott } from "./analysis/elliott.js";
 import { elliottPageResponse } from "./elliott-page.js";
+import { runAnalysisOnly, type AnalysisJob } from "./jobs/analysis.js";
 import { readMacroCache, refreshMacroCache } from "./macro/panel.js";
 import { listJournal, journalView, parseMarks, recordJournalEntrySafely, updateJournalNote } from "./journal/store.js";
 import { journalStats } from "./journal/pnl.js";
@@ -30,7 +31,7 @@ import { cardsFromEvaluation } from "./signals/why.js";
 
 const SCAN_CAP = 20;
 
-export async function handleRequest(request: Request, rawEnv: Env, deps: { broker?: Broker; now?: Date } = {}): Promise<Response> {
+export async function handleRequest(request: Request, rawEnv: Env, deps: { broker?: Broker; now?: Date; runAnalysis?: AnalysisJob } = {}): Promise<Response> {
   const env = runtimeEnv(rawEnv);
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/$/, "") || "/";
@@ -108,6 +109,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "POST" && path === "/api/analysis/leveraged-divergence") {
       return json(withExecution(await divergenceRoute(env, asRecord(await readJson(request))), execution));
     }
+    if (request.method === "POST" && path === "/api/analysis/run") return await analysisRunResponse(env, execution, deps);
     if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
     if (request.method === "GET" && path === "/api/signals/stats") return json(withExecution(await signalStats(env), execution));
     if (request.method === "GET" && path === "/api/signals/recent") {
@@ -136,6 +138,30 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (!(error instanceof HttpError)) logError({ message: "request failed", error: error instanceof Error ? error.message : "error", path });
     return errorResponse(error);
   }
+}
+
+async function analysisRunResponse(env: RuntimeEnv, execution: ReturnType<typeof executionState>, deps: { now?: Date; runAnalysis?: AnalysisJob }): Promise<Response> {
+  // Same job as cron "30 22 * * 1-5". This handler does not construct a broker or submit an order.
+  const nowMs = (deps.now ?? new Date()).getTime();
+  const outcome = await runAnalysisOnly(env, nowMs, deps.runAnalysis);
+  const body = {
+    ...outcome,
+    ...execution,
+    analysisOnly: true as const,
+    ordersAttempted: 0 as const,
+    orderPlaced: false as const,
+  };
+  if (!outcome.ok) {
+    return new Response(JSON.stringify(body), {
+      status: 429,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "retry-after": String(outcome.retryAfterSec),
+      },
+    });
+  }
+  return json(body);
 }
 
 async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execution: ReturnType<typeof executionState>, deps: { broker?: Broker; now?: Date }): Promise<Response> {

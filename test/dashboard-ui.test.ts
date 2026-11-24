@@ -21,6 +21,15 @@ describe("dashboard presentation", () => {
     expect(DASHBOARD_HTML).toContain("areachart-x");
     expect(DASHBOARD_HTML).toContain("hbar-k");
     expect(DASHBOARD_HTML).toContain('preserveAspectRatio="none"');
+    expect(DASHBOARD_HTML).toContain("분석 실행");
+    expect(DASHBOARD_HTML).toContain("신호 조회");
+    expect(DASHBOARD_HTML).toContain("신호를 불러오는 중");
+    expect(DASHBOARD_HTML).toContain("분석을 실행하는 중");
+    expect(DASHBOARD_HTML).toContain("주문은 넣지 않습니다");
+    expect(DASHBOARD_HTML).toContain("/api/analysis/run");
+    expect(DASHBOARD_HTML).toContain("tisReadKey");
+    expect(DASHBOARD_HTML).toContain(" KST");
+    expect(DASHBOARD_HTML).not.toContain("TIS_TRADE_KEY");
     expect(DASHBOARD_HTML).not.toContain("/api/trade/orders");
     expect(DASHBOARD_HTML).not.toContain("/api/trade/resume");
     expect(DASHBOARD_HTML).not.toContain("/api/trade/");
