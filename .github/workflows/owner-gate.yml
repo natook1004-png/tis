@@ -1,0 +1,52 @@
+name: Owner gate
+
+# 실주문 경로·위험 한도·키·주문 스위치를 바꾸는 PR은 소유자 승인 라벨(owner-approved)이 있어야 통과한다 (2026-11-26).
+# 이 검사가 실패하거나 대기 중이면 Claude·Gemini·중계 워커는 Merge하지 않는다(AGENTS.md·GEMINI.md).
+# 주의: AI도 소유자 계정 권한을 쓰므로 라벨을 단 사람을 기계로 구분할 수 없다. AI는 이 라벨을 절대 달지 않는다.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  owner-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 주문 경로 변경 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | [.filename, (.patch // "")] | @json' > files.jsonl
+          node - <<'JS'
+          const fs = require('fs');
+          // 주문 안전 시험(trading·crypto-paper) 파일과 이 검사 파일 자체도 소유자 승인 대상(AI가 잠금을 약하게 못 고치게). 그 밖의 시험 파일은 줄 검사에서 뺀다.
+          const PATHS = [/^src\/trading\//, /^wrangler\.jsonc?$/, /^wrangler\.toml$/, /^test\/(trading|crypto-paper)[^/]*$/, /^\.github\/workflows\/owner-gate\.yml$/];
+          // 다른 파일이라도 바뀐 줄에 주문·위험 한도·키·스위치가 나오면 소유자 승인 대상
+          const WORDS = /\b(submitOrder|placeOrder|cancelOrder|armedBroker|rejectingBroker|LIVE_TRADING_CONFIRM|TRADING_MODE|TRADING_HALT|RISK_MAX_[A-Z_]+|KIWOOM_[A-Z_]+|TIS_TRADE_KEY|TICKER_ALLOWLIST|STRATEGY_ORDER_[A-Z_]+)\b/;
+          const hits = [];
+          for (const line of fs.readFileSync('files.jsonl', 'utf8').split('\n').filter(Boolean)) {
+            const [file, patch] = JSON.parse(line);
+            if (PATHS.some((p) => p.test(file))) { hits.push(`${file} (주문·설정 파일)`); continue; }
+            if (/^test\//.test(file)) continue;
+            const changed = patch.split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
+            const word = changed.map((l) => l.match(WORDS)).find(Boolean);
+            if (word) hits.push(`${file} (바뀐 줄에 ${word[0]})`);
+          }
+          const approved = (process.env.LABELS || '').split(',').includes('owner-approved');
+          const out = process.env.GITHUB_STEP_SUMMARY;
+          if (!hits.length) {
+            fs.appendFileSync(out, '### 소유자 승인 불필요\n주문 경로·위험 한도·키·스위치 변경 없음.\n');
+            console.log('owner gate: no protected change');
+            process.exit(0);
+          }
+          fs.appendFileSync(out, `### 소유자 승인 대상\n${hits.map((h) => `- ${h}`).join('\n')}\n\n` + (approved ? '소유자 승인 라벨 있음 → 통과\n' : '**owner-approved 라벨이 없어 막음.** 소유자가 직접 확인한 뒤 라벨을 달고 Merge합니다.\n'));
+          console.log(hits.join('\n'));
+          if (!approved) { console.log('::error::주문 경로 변경 — 소유자 승인(owner-approved 라벨) 필요'); process.exit(1); }
+          JS

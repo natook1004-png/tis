@@ -23,6 +23,7 @@
 
 ## 3. 작업 방식
 - main에 직접 커밋하지 않습니다. 작업 브랜치 → PR(첫 줄 `owner: <도구 이름>`) → 시험 통과 → Merge. Merge는 Claude 또는 Gemini(소유자 결정 2026-11-23). 단 주문 코드·위험 한도·키·스위치 설정 변경은 소유자만 Merge합니다(0절).
+- **Owner gate 검사(2026-11-26)**: PR에 `Owner gate` 검사가 실패·대기면 어떤 AI도 Merge하지 않습니다. 대상 = `src/trading/**`, `wrangler.jsonc`, 주문 안전 시험(`test/trading*`·`test/crypto-paper*`), 이 검사 파일, 그리고 바뀐 줄에 주문·위험 한도·키·스위치 이름(submitOrder·placeOrder·armedBroker·TRADING_MODE·RISK_MAX_*·KIWOOM_* 등)이 나오는 파일. 통과는 소유자가 `owner-approved` 라벨을 달 때뿐이며, **AI는 이 라벨을 달거나 떼지 않습니다**(AI도 소유자 계정 권한을 써서 기계로 구분할 수 없으므로 규칙으로 지킴).
 - PR 전에 `npm run typecheck`와 `npm test`를 통과시킵니다.
 - 투자 분석 로직과 주문 계층 변경은 **Gemini 독립 검토 대상**입니다(소유자 지침 4절). 검토 전에는 PR 본문에 "독립 검토 대기"로 적습니다. Gemini 검토는 PR에 `/gemini-review` 댓글을 달면 GitHub Actions가 무료 사용량으로 돌려 결과를 댓글로 남깁니다(`src/trading`·배포 설정·`legacy/`는 보내지 않음).
 - 자료 위치(Drive): `Younghak_AI/00_PRODUCTION/JARVIS_FINANCE_TIS` (01 현재 기준 · 02 증거 · 04 보고서 · 05 인계). 영학AI 저장소에서 옮겨 온 예전 자료는 `legacy/younghak-ai/`.
