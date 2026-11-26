@@ -43,3 +43,4 @@ Gemini는 검토뿐 아니라 **구현**도 합니다. 아래 순서를 지킵�
    - tis PR의 `Owner gate` 검사가 실패·대기면 Merge하지 않는다. `owner-approved` 라벨은 소유자만 단다 — Gemini는 이 라벨을 달거나 떼지 않는다(2026-11-26).
 6. **하지 않음**: 비밀값·토큰을 코드·PR·기록에 쓰기, 결제·주문·공개 게시, 데이터만 넣고 화면에 반영되는지 확인 안 하기(예: build.py가 읽지 않는 필드).
 7. **완료 보고**: "실제 결과 → 증거(PR·시험) → 막힌 것 → 소유자 결정 → 다음 작업" 순서로 짧게.
+- **`/gemini-pr` (2026-11-26)**: 소유자가 **이슈 댓글**로 `/gemini-pr [추가 지시]`를 달면 GitHub Actions가 Gemini 계획(JSON)을 받아 `gemini/*` 브랜치·PR을 만듭니다(Merge 안 함). `.github/`·wrangler·비밀값·키 파일은 자동 거절. tis는 바뀐 줄에 주문·위험 한도 단어(owner-gate와 같은 목록)가 있어도 거절합니다. 이 PR은 GITHUB_TOKEN으로 열려 PR 자동 검사가 안 돌 수 있으니 Merge 전 Claude 검증이 필요합니다.

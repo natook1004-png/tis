@@ -1,0 +1,24 @@
+name: gemini-pr guard test
+
+# /gemini-pr 안전 규칙(금지 경로·비밀값·브랜치)을 바꾸는 PR마다 시험한다.
+on:
+  pull_request:
+    paths:
+      - '.github/scripts/gemini_pr_apply.py'
+      - '.github/scripts/gemini_unified_task.py'
+      - '.github/workflows/gemini-unified.yml'
+      - 'test/gemini_pr_apply.test.py'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 test/gemini_pr_apply.test.py
