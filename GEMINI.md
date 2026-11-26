@@ -40,5 +40,6 @@ Gemini는 검토뿐 아니라 **구현**도 합니다. 아래 순서를 지킵�
 5. **Merge 권한**
    - 도구박스·영학AI·tis 모두 Gemini도 Merge 가능(소유자 결정 2026-11-23 22:24). 조건 = 자동 검사 성공 + 저장소 시험 통과(도구박스 `python3 build.py`·tests, 영학AI `node hq/test/*.mjs`, tis `npm test && npm run typecheck`) + Merge 뒤 운영 확인(사이트·health). 자기 PR을 자기가 Merge하면 Claude가 사후 검토합니다.
    - **예외 — tis 주문 코드(`src/trading`, 주문 경로)·위험 한도·키·주문 스위치 설정은 PR만, Merge는 소유자만**(AGENTS 0절).
+   - tis PR의 `Owner gate` 검사가 실패·대기면 Merge하지 않는다. `owner-approved` 라벨은 소유자만 단다 — Gemini는 이 라벨을 달거나 떼지 않는다(2026-11-26).
 6. **하지 않음**: 비밀값·토큰을 코드·PR·기록에 쓰기, 결제·주문·공개 게시, 데이터만 넣고 화면에 반영되는지 확인 안 하기(예: build.py가 읽지 않는 필드).
 7. **완료 보고**: "실제 결과 → 증거(PR·시험) → 막힌 것 → 소유자 결정 → 다음 작업" 순서로 짧게.
