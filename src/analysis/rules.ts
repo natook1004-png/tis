@@ -1,6 +1,7 @@
 import { TIS5_COMPREHENSIVE_WEIGHTS, TIS5_UPSIDE_WEIGHTS } from "./legacy-score.js";
 import { PUBLISHED_LEVERAGE } from "./divergence.js";
 import { TIS5_UNDERLYING_MAP } from "./exposure.js";
+import { FSCORE_OPEN_QUESTIONS, FSCORE_SIGNALS } from "./fscore.js";
 import { REVERSAL_CONDITION, REVERSAL_CONFIRMATION } from "../conditions/dsl.js";
 
 export function rulesDocument() {
@@ -29,6 +30,13 @@ export function rulesDocument() {
       leveragePolicy: "Published factors are research defaults and produce PARTIAL leverage quality. Caller-supplied factors are MEASURED. Unknown factors are UNMEASURED and no gap is invented.",
       feedsAutoTrading: false,
       autoTradeConfig: "STRATEGY_ENABLED=true and STRATEGY_DIVERGENCE=true and STRATEGY_DIVERGENCE_SIDE=buy|sell. All default off.",
+    },
+    fScore: {
+      source: "Piotroski (2000) nine signals, ported unchanged from the Younghak AI legacy engine",
+      signals: FSCORE_SIGNALS,
+      scoring: "fScore only when all 9 are measured. 5-8 measured is PARTIAL with partialPoints; fewer is UNMEASURED. Missing values are never 0.",
+      openQuestions: FSCORE_OPEN_QUESTIONS,
+      endpoint: "none yet (module only, pending owner and Gemini review)",
     },
     underlyingMap: TIS5_UNDERLYING_MAP,
     unmeasuredPolicy: "Missing inputs are UNMEASURED or PARTIAL. They are not reported as 0.",
