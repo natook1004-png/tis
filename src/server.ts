@@ -8,6 +8,7 @@ import { backtest256Reversal, scan256Reversal } from "./analysis/reversal.js";
 import { indicatorsFromBars, scoreSurge, screenConditions } from "./analysis/surge.js";
 import { authorize, HttpError, presentedKey } from "./auth.js";
 import { runtimeEnv, type RuntimeEnv } from "./env.js";
+import { listPaperDaily } from "./jobs/paper-daily.js";
 import { asRecord, errorResponse, json, readJson, withExecution } from "./http.js";
 import { logError } from "./log.js";
 import { loadDailyBars } from "./market/router.js";
@@ -120,6 +121,12 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "GET" && path === "/api/journal/stats") {
       const rows = journalView(await listJournal(env, 500), parseMarks(url.searchParams.get("marks")));
       return json(withExecution(journalStats(rows), execution));
+    }
+    if (request.method === "GET" && path === "/api/paper/daily") {
+      // 매일 모의투자 기록(가짜 돈, 읽기 전용). 읽기 키 필요(매매 일지와 같음).
+      const limit = Number(url.searchParams.get("limit") ?? "30");
+      const days = await listPaperDaily(env, Number.isFinite(limit) ? limit : 30);
+      return json(withExecution({ days, count: days.length, orderPlaced: false }, execution));
     }
     if (request.method === "GET" && path === "/api/journal") {
       const limit = Number(url.searchParams.get("limit") ?? "50");
