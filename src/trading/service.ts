@@ -4,7 +4,8 @@ import { marketOfSymbol, sessionStatus, type Market } from "./hours.js";
 import { assessOrder, type RiskLimits } from "./risk.js";
 import { clearHalt, readCounter, readHalt, readIdempotency, withLock, writeAudit, writeCounter, writeHalt, writeIdempotency } from "./store.js";
 import { orderJournalInput, recordJournalEntrySafely } from "../journal/store.js";
-import { BrokerRejected, BrokerUncertain, type Broker, type OrderSide, type OrderType } from "./types.js";
+import { recordPaperTradeSafely, type PaperTradeStatus } from "../paper/ledger.js";
+import { BrokerRejected, BrokerUncertain, type Broker, type BrokerOrderResult, type OrderSide, type OrderType } from "./types.js";
 
 export type OrderRequest = {
   market?: Market;
@@ -61,36 +62,65 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
       fillTime: null,
     }));
   };
+  // 모의 모드일 때만 KV 원장에 남긴다. 실거래·꺼짐은 바로 반환하고 원장을 쓰지 않는다. 실패해도 주문 결과는 바꾸지 않는다.
+  const notePaper = (status: PaperTradeStatus, orderId: string | null, reason: string | null) => {
+    if (execution.tradingMode !== "paper") return Promise.resolve();
+    const strategy = request.strategy?.trim() || "";
+    const why = request.whySummaryKo?.trim() || "";
+    const signal = request.signalId?.trim() || strategy || null;
+    const intent = why || strategy || null;
+    const detail = reason?.trim() || "";
+    const closed = status === "filled" || status === "sent";
+    return recordPaperTradeSafely(env, {
+      timestamp: now.toISOString(),
+      symbol: request.symbol,
+      market,
+      side: request.side,
+      qty: request.quantity,
+      price: request.price,
+      reason: closed ? intent : detail || intent,
+      signal,
+      status,
+      orderId,
+    });
+  };
   if (!execution.tradeExecution) {
     await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [execution.blockReason ?? "BLOCKED"], null, null, currency));
     await remember("blocked", null);
+    await notePaper("blocked", null, execution.blockReason ?? "BLOCKED");
     return { ...base, status: "blocked", reasons: [execution.blockReason ?? "BLOCKED"] };
   }
   if (!session.open && !request.allowClosedMarket) {
     await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [session.reason], null, null, currency));
     await remember("blocked", null);
+    await notePaper("blocked", null, session.reason);
     return { ...base, status: "blocked", reasons: [session.reason] };
   }
   if (session.quality === "UNMEASURED" && !request.allowClosedMarket) {
     await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", [session.reason], null, null, currency));
     await remember("blocked", null);
+    await notePaper("blocked", null, session.reason);
     return { ...base, status: "blocked", reasons: [session.reason] };
   }
   // 코인은 모의매매만 지원한다(실거래 MEXC 연결 없음 — 소유자 결정·검토 뒤 별도 작업). 실거래 모드의 코인 주문은 막는다.
   if (market === "CRYPTO" && execution.tradingMode !== "paper") {
     await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "blocked", ["CRYPTO_PAPER_ONLY"], null, null, currency));
     await remember("blocked", null);
+    await notePaper("blocked", null, "CRYPTO_PAPER_ONLY");
     return { ...base, status: "blocked", reasons: ["CRYPTO_PAPER_ONLY"] };
   }
   if (market !== "CRYPTO" && (!env.KIWOOM_APPKEY || !env.KIWOOM_SECRETKEY || !env.KIWOOM_ACCOUNT_NO)) {
     await remember("blocked", null);
+    await notePaper("blocked", null, "BROKER_SECRETS_MISSING");
     return { ...base, status: "blocked", reasons: ["BROKER_SECRETS_MISSING"] };
   }
   const idempotencyKey = request.idempotencyKey ?? `manual:${crypto.randomUUID()}`;
   return withLock(env, "orders", async () => {
     const existing = await readIdempotency(env, idempotencyKey);
     if (existing) {
-      return { ...base, status: "duplicate", reasons: [`IDEMPOTENT_${existing.status.toUpperCase()}`], orderId: existing.orderId };
+      const duplicateReason = `IDEMPOTENT_${existing.status.toUpperCase()}`;
+      await notePaper("duplicate", existing.orderId, duplicateReason);
+      return { ...base, status: "duplicate", reasons: [duplicateReason], orderId: existing.orderId };
     }
     const [balance, pnl] = await Promise.all([broker.getBalance(market), broker.getDailyPnl(market)]);
     const position = balance.positions.find((item) => item.symbol === request.symbol);
@@ -114,6 +144,7 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
       await writeIdempotency(env, idempotencyKey, { status: "rejected", orderId: null, at: new Date().toISOString() });
       await writeAudit(env, auditFrom(request, execution.tradingMode, execution.tradeExecution, "rejected", decision.reasons, decision.notional, null, currency));
       await remember("rejected", null);
+      await notePaper("rejected", null, decision.reasons.join(","));
       return { ...base, status: "rejected", reasons: decision.reasons, notional: decision.notional, halted: decision.halt || execution.halted };
     }
     await writeIdempotency(env, idempotencyKey, { status: "pending", orderId: null, at: new Date().toISOString() });
@@ -136,6 +167,7 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
       await writeIdempotency(env, idempotencyKey, { status: "sent", orderId: placed.orderId, at: new Date().toISOString() });
       await writeAudit(env, auditFrom(request, execution.tradingMode, true, "sent", [], decision.notional, placed.orderId, currency));
       await remember("intent", placed.orderId);
+      await notePaper(paperFillStatus(market, placed), placed.orderId, placed.accepted ? null : (placed.returnCode ?? placed.returnMessage));
       return { ...base, status: "sent", reasons: [], orderId: placed.orderId, notional: decision.notional, orderPlaced: true, tradeExecution: true };
     } catch (error) {
       if (error instanceof BrokerRejected) {
@@ -144,12 +176,14 @@ export async function submitOrder(env: RuntimeEnv, broker: Broker, request: Orde
         await writeIdempotency(env, idempotencyKey, { status: "rejected", orderId: null, at: new Date().toISOString() });
         await writeAudit(env, auditFrom(request, execution.tradingMode, true, "rejected", [error.message], decision.notional, null, currency));
         await remember("rejected", null);
+        await notePaper("rejected", null, error.message);
         return { ...base, status: "rejected", reasons: [error.message], notional: decision.notional };
       }
       const message = error instanceof BrokerUncertain ? error.message : "ORDER_UNCERTAIN";
       await writeIdempotency(env, idempotencyKey, { status: "uncertain", orderId: null, at: new Date().toISOString() });
       await writeAudit(env, auditFrom(request, execution.tradingMode, true, "uncertain", [message], decision.notional, null, currency));
       await remember("uncertain", null);
+      await notePaper("uncertain", null, message);
       return { ...base, status: "uncertain", reasons: [message], notional: decision.notional };
     }
   });
@@ -173,6 +207,13 @@ export async function setKillSwitch(env: RuntimeEnv, halted: boolean, reason: st
     tradeExecution: state.tradeExecution,
   });
   return state;
+}
+
+function paperFillStatus(market: OrderRequest["market"], placed: BrokerOrderResult): PaperTradeStatus {
+  if (!placed.accepted) return "rejected";
+  // 코인 모의 브로커는 접수와 동시에 지정가로 체결한다. 키움 모의 접수는 체결 확인 전이다.
+  if (market === "CRYPTO") return "filled";
+  return "sent";
 }
 
 function counterKey(sessionDate: string, currency: string, name: string): string {

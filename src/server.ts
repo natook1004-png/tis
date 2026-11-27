@@ -9,6 +9,7 @@ import { indicatorsFromBars, scoreSurge, screenConditions } from "./analysis/sur
 import { authorize, HttpError, presentedKey } from "./auth.js";
 import { runtimeEnv, type RuntimeEnv } from "./env.js";
 import { listPaperDaily } from "./jobs/paper-daily.js";
+import { listPaperTrades } from "./paper/ledger.js";
 import { asRecord, errorResponse, json, readJson, withExecution } from "./http.js";
 import { logError } from "./log.js";
 import { loadDailyBars } from "./market/router.js";
@@ -127,6 +128,12 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       const limit = Number(url.searchParams.get("limit") ?? "30");
       const days = await listPaperDaily(env, Number.isFinite(limit) ? limit : 30);
       return json(withExecution({ days, count: days.length, orderPlaced: false }, execution));
+    }
+    if (request.method === "GET" && path === "/api/paper/trades") {
+      // 모의 주문·판단만. 읽기 키(거래 키도 읽기 범위로는 통과). 주문을 내지 않는다.
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const view = await listPaperTrades(env, Number.isFinite(limit) ? limit : 50);
+      return json(withExecution({ ...view, count: view.trades.length, mode: "paper", label: "모의", orderPlaced: false }, execution));
     }
     if (request.method === "GET" && path === "/api/journal") {
       const limit = Number(url.searchParams.get("limit") ?? "50");
@@ -352,6 +359,9 @@ function orderFromBody(body: Record<string, unknown>): OrderRequest {
     exchange: typeof body.exchange === "string" ? body.exchange : undefined,
     idempotencyKey: typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
     allowClosedMarket: body.allowClosedMarket === true,
+    strategy: typeof body.strategy === "string" ? body.strategy.slice(0, 80) : undefined,
+    signalId: typeof body.signalId === "string" ? body.signalId.slice(0, 80) : undefined,
+    whySummaryKo: typeof body.whySummaryKo === "string" ? body.whySummaryKo.slice(0, 500) : undefined,
   };
 }
 

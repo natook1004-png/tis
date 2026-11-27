@@ -300,6 +300,10 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
       <span>매매일지</span>
     </a>
+    <a href="#paper" data-nav="paper">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M9 12h6M9 16h4"/></svg>
+      <span>모의투자</span>
+    </a>
     <a href="#tools" data-nav="tools">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5" stroke-linecap="round"/></svg>
       <span>분석 도구</span>
@@ -360,6 +364,12 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
   <div class="panel">
     <div class="panel-h"><h2>매매일지</h2><p id="journalLead">기록만 보여 줍니다. 체결가가 없으면 손익은 미측정입니다.</p></div>
     <div class="panel-b flush" id="journalTable"></div>
+  </div>
+</section>
+<section class="block" id="paper">
+  <div class="panel">
+    <div class="panel-h"><h2>모의투자 기록</h2><p id="paperLead">모의(paper) 주문과 판단만 보여 줍니다. 실거래 기록은 이 표에 넣지 않습니다. 가격이 없으면 미측정입니다.</p></div>
+    <div class="panel-b flush" id="paperTable"></div>
   </div>
 </section>
 <section class="block" id="tools">
@@ -425,9 +435,9 @@ var $=function(id){return document.getElementById(id);};
 var NAMES={vix:"VIX",us10y2y:"미국 10년-2년",hySpread:"하이일드 스프레드",walcl:"연준 자산",reserves:"지급준비금",rrp:"역레포",tga:"TGA",netLiquidity:"순유동성",spxDrawdown:"S&P500 낙폭",nasdaqDrawdown:"나스닥 낙폭",kospiDrawdown:"코스피 낙폭",kosdaqDrawdown:"코스닥 낙폭",usdkrw:"원/달러"};
 var REG={"risk-on":"위험선호","risk-off":"위험회피",neutral:"중립",UNMEASURED:"미측정"};
 var SIG={REVERSAL_WATCH:"256 관찰",TIS5_SCORE:"TIS5 점수"};
-var TITLES={status:"운영 현황",signals:"신호",journal:"매매일지",tools:"분석 도구"};
-var cache={macro:null,hitStats:null,signals:[],trades:[],journalStats:null,exposure:null,loading:false};
-var stamp={signal:null,journal:null};
+var TITLES={status:"운영 현황",signals:"신호",journal:"매매일지",paper:"모의투자 기록",tools:"분석 도구"};
+var cache={macro:null,hitStats:null,signals:[],trades:[],journalStats:null,paperTrades:[],exposure:null,loading:false};
+var stamp={signal:null,journal:null,paper:null};
 var tableData={};
 var tableSort={};
 function esc(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});}
@@ -442,7 +452,7 @@ function regimeKind(v){if(v==="risk-on")return "on";if(v==="risk-off")return "of
 function timeValue(v){if(v==null||v==="")return NaN;var s=String(v);if(/^\\d{4}-\\d{2}-\\d{2}$/.test(s))return Date.parse(s+"T00:00:00Z");return Date.parse(s);}
 function fmtWhen(v){if(v==null||v==="")return "";var s=String(v);if(/^\\d{4}-\\d{2}-\\d{2}$/.test(s))return s;var n=timeValue(s);if(isNaN(n))return s.slice(0,16);var parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(n));function g(t){for(var i=0;i<parts.length;i++)if(parts[i].type===t)return parts[i].value;return "";}return g("year")+"-"+g("month")+"-"+g("day")+" "+g("hour")+":"+g("minute");}
 function noteStamp(field,value){var n=timeValue(value);var cur=timeValue(stamp[field]);if(!isNaN(n)&&(isNaN(cur)||n>=cur))stamp[field]=value;}
-function refreshAsOf(){var best=null,bestV=NaN;["signal","journal"].forEach(function(k){var n=timeValue(stamp[k]);if(!isNaN(n)&&(isNaN(bestV)||n>bestV)){bestV=n;best=stamp[k];}});$("asOf").textContent=best?("최근 기록 "+fmtWhen(best)):"최근 기록 없음";}
+function refreshAsOf(){var best=null,bestV=NaN;["signal","journal","paper"].forEach(function(k){var n=timeValue(stamp[k]);if(!isNaN(n)&&(isNaN(bestV)||n>bestV)){bestV=n;best=stamp[k];}});$("asOf").textContent=best?("최근 기록 "+fmtWhen(best)):"최근 기록 없음";}
 var READ_KEY="tisReadKey";
 function storageGet(store){try{return store.getItem(READ_KEY)||"";}catch(e){return "";}}
 function storageSet(store,value){try{store.setItem(READ_KEY,value);}catch(e){}}
@@ -568,8 +578,26 @@ function renderJournal(trades,stats){
   setTable("journalTable",[{id:"time",label:"시각"},{id:"ticker",label:"종목"},{id:"side",label:"구분"},{id:"mode",label:"모드"},{id:"qty",label:"수량",align:"right"},{id:"price",label:"가격",align:"right"},{id:"realized",label:"실현",align:"right"},{id:"unreal",label:"평가",align:"right"},{id:"strategy",label:"전략"},{id:"why",label:"이유",wrap:true}],rows,{emptyTitle:"기록이 없습니다",emptyBody:"매매일지가 비어 있습니다.",minWidth:1040,sortKey:"time",sortDir:-1,label:"매매일지"});
   refreshAsOf();renderKpis();
 }
+function marketLabel(m){if(m==="KR")return "국내";if(m==="US")return "미국";if(m==="CRYPTO")return "코인";return m?String(m):"";}
+function paperStatusBadge(s){if(s==="filled")return badge("on","체결");if(s==="sent")return badge("info","접수");if(s==="blocked")return badge("off","차단");if(s==="rejected")return badge("off","거절");if(s==="uncertain")return badge("mid","미확인");if(s==="duplicate")return badge("mute","중복");return '<span class="um">미측정</span>';}
+function paperPriceCell(t){var cell=numCell(t.price,4);if(cell.sort===null)return cell;var kind=t.priceKind==="fill"?"체결가":t.priceKind==="order"?"주문가":"";if(!kind)return cell;return {html:cell.html+" "+badge("mute",kind),sort:cell.sort};}
+function renderPaper(payload){
+  var body=payload&&payload.trades?payload: {trades:Array.isArray(payload)?payload:[],book:payload&&payload.book};
+  var trades=body.trades||[];
+  var book=body.book||null;
+  cache.paperTrades=trades;stamp.paper=null;
+  var rows=trades.map(function(t){noteStamp("paper",t.timestamp);var reason=t.reason||t.signal||"";return [{html:'<span class="num">'+esc(fmtWhen(t.timestamp)||"")+'</span>',sort:timeValue(t.timestamp)},textCell(t.symbol),{html:esc(marketLabel(t.market)),sort:marketLabel(t.market)},{html:sideBadge(t.side),sort:t.side==="sell"?"매도":"매수"},{html:modeBadge("paper"),sort:"모의"},paperStatusBadge(t.status)?{html:paperStatusBadge(t.status),sort:t.status||""}:{html:'<span class="um">미측정</span>',sort:""},numCell(t.qty,8),paperPriceCell(t),textCell(t.signal||""),{html:textCell(reason).html,sort:reason||null}];});
+  var lead="모의(paper) 주문과 판단만 보여 줍니다. 실거래 기록은 이 표에 넣지 않습니다. "+trades.length+"건.";
+  if(book&&book.quality==="MEASURED"){
+    var held=(book.positions||[]).map(function(p){return p.symbol+" "+(num(p.qty,8)||"")+" @ "+(num(p.avg,4)||"");}).join(", ");
+    lead+=" 코인 모의 현금 "+(num(book.cash,2)||"미측정")+" USD. 보유 "+(held||"없음")+". 오늘 실현 "+(book.realizedToday==null?"미측정":num(book.realizedToday,2))+". 시가 평가는 미측정입니다.";
+  }else lead+=" 코인 모의 장부는 아직 없습니다. 시가 평가는 미측정입니다.";
+  $("paperLead").textContent=lead;
+  setTable("paperTable",[{id:"time",label:"시각"},{id:"symbol",label:"종목"},{id:"market",label:"시장"},{id:"side",label:"구분"},{id:"mode",label:"모드"},{id:"status",label:"상태"},{id:"qty",label:"수량",align:"right"},{id:"price",label:"가격",align:"right"},{id:"signal",label:"신호"},{id:"reason",label:"이유",wrap:true}],rows,{emptyTitle:"모의투자 기록이 없습니다",emptyBody:"모의 주문이나 거절이 생기면 여기에 쌓입니다. 실거래 기록은 이 표에 들어오지 않습니다.",minWidth:980,sortKey:"time",sortDir:-1,label:"모의투자 기록"});
+  refreshAsOf();
+}
 function emptyAll(title,body){
-  [["macroTable","매크로"],["hitTable","적중률"],["sigTable","신호"],["journalTable","매매일지"]].forEach(function(pair){
+  [["macroTable","매크로"],["hitTable","적중률"],["sigTable","신호"],["journalTable","매매일지"],["paperTable","모의투자 기록"]].forEach(function(pair){
     setTable(pair[0],[{id:"c",label:"열"}],[],{emptyTitle:title,emptyBody:body||pair[1]});
   });
   renderKpis();
@@ -601,6 +629,10 @@ function sample(){
     {ticker:"005930",side:"buy",quantity:10,price:null,time:"2026-11-16T06:00:00Z",mode:"paper",strategy:"",realizedPnl:null,unrealizedPnl:null,whySummaryKo:"체결가 없음"},
     {ticker:"SOXL",side:"buy",quantity:4,price:32,time:"2026-11-15T15:10:00Z",mode:"paper",strategy:"256",realizedPnl:4,unrealizedPnl:1.5,whySummaryKo:"예시 진입"}
   ],{count:3,winRate:2/3,avgPnl:3});
+  renderPaper({trades:[
+    {symbol:"BTCUSDT",market:"CRYPTO",side:"buy",qty:0.01,price:100,priceKind:"fill",timestamp:"2026-11-19T03:15:00Z",status:"filled",signal:"256",reason:"256 반전 확인",mode:"paper",label:"모의"},
+    {symbol:"ETHUSDT",market:"CRYPTO",side:"buy",qty:0.001,price:null,priceKind:null,timestamp:"2026-11-18T03:15:00Z",status:"blocked",signal:"256",reason:"예시 차단",mode:"paper",label:"모의"}
+  ],book:{quality:"MEASURED",cash:9980,positions:[{symbol:"BTCUSDT",qty:0.01,avg:100}],realizedToday:null,markQuality:"UNMEASURED"}});
   markSignals("2026-11-19T06:30:00.000Z");
 }
 function clearErr(){$("errBanner").hidden=true;$("errText").textContent="";}
@@ -610,8 +642,8 @@ function markSignals(v){var text=fmtWhen(v);$("signalAsOf").textContent=text?("�
 function loadLive(){
   clearErr();setLoading(true);
   if(!cache.macro)emptyAll("불러오는 중…","캐시를 읽고 있습니다.");
-  Promise.all([api("/api/macro"),api("/api/signals/stats"),api("/api/signals/recent"),api("/api/journal"),api("/api/journal/stats")]).then(function(all){
-    setLoading(false);renderMacro(all[0]);renderHits(all[1]);renderSignals(all[2].signals||[]);renderJournal(all[3].trades||[],all[4]);markSignals(new Date().toISOString());
+  Promise.all([api("/api/macro"),api("/api/signals/stats"),api("/api/signals/recent"),api("/api/journal"),api("/api/journal/stats"),api("/api/paper/trades")]).then(function(all){
+    setLoading(false);renderMacro(all[0]);renderHits(all[1]);renderSignals(all[2].signals||[]);renderJournal(all[3].trades||[],all[4]);renderPaper(all[5]);markSignals(new Date().toISOString());
   }).catch(function(e){setLoading(false);showErr(e.message);$("regimeText").textContent=e.message;emptyAll("불러오지 못함",e.message);});
 }
 function idle(){
@@ -664,7 +696,7 @@ window.addEventListener("resize",function(){syncSidebar();document.querySelector
 syncSidebar();
 if("IntersectionObserver" in window){
   var io=new IntersectionObserver(function(entries){var vis=entries.filter(function(en){return en.isIntersecting;}).sort(function(a,b){return b.intersectionRatio-a.intersectionRatio;})[0];if(vis&&vis.target.id)setActive(vis.target.id);},{rootMargin:"-30% 0px -50% 0px",threshold:[0.15,0.4]});
-  ["status","signals","journal","tools"].forEach(function(id){var el=$(id);if(el)io.observe(el);});
+  ["status","signals","journal","paper","tools"].forEach(function(id){var el=$(id);if(el)io.observe(el);});
 }
 paintThemeButton();
 $("themeBtn").onclick=function(){applyTheme(currentTheme()==="dark"?"light":"dark");};
