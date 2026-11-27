@@ -2,13 +2,14 @@ name: Gemini Unified Assistant
 
 on:
   # 댓글 /gemini-review 는 gemini-review.yml(배운 규칙을 먼저 읽는 검토)이 맡는다. 여기서도 받으면 같은 PR에 검토가 두 번 달린다.
+  # /gemini-pr(이슈 댓글, 소유자만): Gemini가 gemini/* 브랜치와 PR을 만든다. 쓰기 권한은 그 작업(run-gemini-pr)에만 준다. Merge는 하지 않는다.
   # 식(if:)에는 GitHub Actions 내장 함수만 쓸 수 있다: trim() 같은 함수는 없어 'Invalid workflow file'이 난다.
   issue_comment:
     types: [created]
   workflow_dispatch:
     inputs:
       command:
-        description: "Command (/gemini-draft, /gemini-review, /gemini-check)"
+        description: "Command (/gemini-pr, /gemini-draft, /gemini-review, /gemini-check)"
         required: true
         default: "/gemini-review"
       issue_number:
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   run-gemini:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && inputs.command != '/gemini-pr') ||
       (
         github.event.comment.user.type == 'User' &&
         (
@@ -63,4 +64,47 @@ jobs:
           DISPATCH_COMMAND: ${{ inputs.command }}
           DISPATCH_ISSUE_NUMBER: ${{ inputs.issue_number }}
           EXCLUDE_PATHS: "wrangler.jsonc,.dev.vars,package-lock.json,legacy/,outputs/"
+        run: python3 .github/scripts/gemini_unified_task.py
+
+  # 쓰기 권한이 필요한 /gemini-pr 만 따로. 소유자(OWNER) 댓글 또는 수동 실행만, 이슈에서만.
+  run-gemini-pr:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.command == '/gemini-pr') ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request == null &&
+        github.event.comment.user.type == 'User' &&
+        github.event.comment.author_association == 'OWNER' &&
+        startsWith(github.event.comment.body, '/gemini-pr')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Guard self-test
+        run: python3 test/gemini_pr_apply.test.py
+
+      - name: Run Gemini /gemini-pr
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-flash-latest' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_PATH: ${{ github.event_path }}
+          REPO_FULL_NAME: ${{ github.repository }}
+          DISPATCH_COMMAND: ${{ inputs.command }}
+          DISPATCH_ISSUE_NUMBER: ${{ inputs.issue_number }}
         run: python3 .github/scripts/gemini_unified_task.py

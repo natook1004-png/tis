@@ -235,6 +235,35 @@ def call_gemini_retry(api_key: str, model: str, prompt: str) -> tuple:
     raise RuntimeError(f"{last} (시도한 모델: {', '.join(tried)})")
 
 
+PR_PROMPT = (
+    "명령: /gemini-pr\n"
+    "이슈 요청을 실제 파일 변경으로 만드세요. 결과는 아래 형식의 JSON 하나만 출력합니다(설명 문장 금지).\n"
+    '{"branch":"gemini/<짧은-영문-이름>","title":"<PR 제목>","body":"owner: gemini\\n\\n<무엇·왜·시험 방법·위험>",'
+    '"files":[{"path":"<저장소 기준 경로>","content":"<파일 전체 내용>"}]}\n'
+    "규칙: 파일은 최대 10개, 각 파일은 '전체 내용'(일부 아님). 아래 [현재 파일]에 있는 파일을 고칠 때는 그 내용을 바탕으로 바꿀 부분만 바꾸세요. "
+    ".github/·wrangler 설정·비밀값·키 파일은 건드리지 마세요(자동으로 거절됨). tis의 주문 경로·위험 한도는 금지. "
+    "파일 경로·시험 결과를 지어내지 마세요. 요청이 불분명하면 docs/ai-log/ 아래에 질문을 적은 md 파일 하나만 만드세요.\n\n"
+)
+PATH_IN_TEXT_RE = r"(?<![\w/.-])((?:[\w.-]+/)*[\w.-]+\.(?:md|mjs|js|ts|json|jsonl|py|html|css|yml|yaml|txt))(?![\w])"
+
+
+def build_pr_prompt(issue_number: int, issue_title: str, issue_body: str, guides_block: str, extra: str = "") -> str:
+    import re
+    files_block, seen = [], set()
+    for m in re.finditer(PATH_IN_TEXT_RE, (issue_body or "") + "\n" + (extra or "")):
+        path = m.group(1).lstrip("/")
+        if path in seen or len(seen) >= 5 or ".." in path or not os.path.isfile(path):
+            continue
+        seen.add(path)
+        files_block.append(f"--- {path}\n{read_file_safe(path, limit=12000)}")
+    ctx = (
+        f"{guides_block}\n\n[이슈] #{issue_number} - {issue_title}\n[본문]\n{(issue_body or '(본문 없음)')[:4000]}\n"
+        + (f"[추가 지시]\n{extra[:1500]}\n" if extra else "")
+        + ("\n[현재 파일]\n" + "\n\n".join(files_block) if files_block else "\n[현재 파일]\n(본문에서 찾은 기존 파일 없음)")
+    )
+    return PR_PROMPT + ctx[:60000]
+
+
 def post_github_comment(token: str, repo_full_name: str, issue_number: int, body: str) -> None:
     url = f"https://api.github.com/repos/{repo_full_name}/issues/{issue_number}/comments"
     payload = {"body": body[:65000]}
@@ -274,14 +303,17 @@ def main() -> None:
     else:
         comment_body = (event.get("comment") or {}).get("body", "").strip()
         command = next(
-            (cmd for cmd in ("/gemini-draft", "/gemini-review", "/gemini-check") if comment_body.startswith(cmd)),
+            (cmd for cmd in ("/gemini-pr", "/gemini-draft", "/gemini-review", "/gemini-check") if comment_body.startswith(cmd)),
             "",
         )
         issue = event.get("issue") or {}
         issue_number = int(issue["number"])
 
-    if command not in ("/gemini-draft", "/gemini-review", "/gemini-check"):
+    if command not in ("/gemini-pr", "/gemini-draft", "/gemini-review", "/gemini-check"):
         return
+    extra = ""
+    if command == "/gemini-pr" and not (dispatch_cmd and dispatch_num):
+        extra = comment_body[len("/gemini-pr"):].strip()
 
     issue_title = issue.get("title", "")
     issue_body = issue.get("body", "") or ""
@@ -304,6 +336,10 @@ def main() -> None:
     ]
     guides_block = "\n\n".join(f"[{name}]\n{text}" for name, text in guides if text)
 
+    if command == "/gemini-pr":
+        run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_title, issue_body, is_pr, guides_block, extra)
+        return
+
     diff_text = get_git_diff_safe(gh_token, repo_full_name, issue_number, is_pr, exclude_prefixes, limit=9000)
     prompt = build_prompt(command, issue_number, issue_title, issue_body, is_pr, guides_block, diff_text)
 
@@ -313,6 +349,29 @@ def main() -> None:
     except RuntimeError as exc:
         reply = f"### `{command}` 실행 중단\n\n- 사유: `{exc}`"
 
+    post_github_comment(gh_token, repo_full_name, issue_number, reply)
+
+
+def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_title, issue_body, is_pr, guides_block, extra) -> None:
+    """/gemini-pr: 이슈 요청 → Gemini 계획(JSON) → 검사 → gemini/* 브랜치·PR. Merge는 하지 않는다."""
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from gemini_pr_apply import create_pr_from_plan, parse_plan_text
+
+    if is_pr:
+        post_github_comment(gh_token, repo_full_name, issue_number,
+                            "`/gemini-pr` 은 이슈 댓글에서만 씁니다(PR 위에 또 PR을 만들지 않음). 이슈를 만들고 그 이슈에 댓글로 달아 주세요.")
+        return
+    try:
+        text, used = call_gemini_retry(api_key, model, build_pr_prompt(issue_number, issue_title, issue_body, guides_block, extra))
+        pr = create_pr_from_plan(parse_plan_text(text), repo_full_name, gh_token)
+        files = ", ".join(f.get("path", "") for f in (parse_plan_text(text).get("files") or [])[:10])
+        reply = (
+            f"### `/gemini-pr` PR을 만들었습니다\n\n- PR: {pr.get('html_url')}\n- 브랜치: `{pr.get('head', {}).get('ref', '')}`\n- 파일: {files}\n"
+            f"- 모델: {used}\n\nMerge 전에 Claude 검증(바뀐 파일 전부 읽기·시험)이 필요합니다. 이 PR은 GITHUB_TOKEN으로 만들어져 PR 자동 검사가 돌지 않을 수 있습니다."
+        )
+    except Exception as exc:  # 계획 형식·금지 경로·비밀값·git 오류 모두 댓글로 알린다
+        reply = f"### `/gemini-pr` 실행 중단\n\n- 사유: `{str(exc)[:600]}`\n- 바뀐 것 없음(브랜치를 만들기 전이면 아무것도 올라가지 않음)."
     post_github_comment(gh_token, repo_full_name, issue_number, reply)
 
 

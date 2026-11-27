@@ -1,0 +1,148 @@
+# python3 tests/gemini_pr_apply.test.py — /gemini-pr 안전 규칙 시험 (Gemini 번들 시험을 넓힘)
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", ".github", "scripts")))
+import gemini_pr_apply as g  # noqa: E402
+
+YA = "natook1004-png/younghak-ai"
+TIS = "natook1004-png/tis"
+
+
+def bad(plan, repo=YA):
+    try:
+        g.validate_pr_plan(plan, repo_full_name=repo)
+    except ValueError:
+        return
+    raise AssertionError(f"막혀야 함: {plan}")
+
+
+def one(path, content="x", branch="gemini/t"):
+    return {"branch": branch, "files": [{"path": path, "content": content}]}
+
+
+# 1. 정상 계획 · owner 머리말 · 경로 정리
+ok = g.validate_pr_plan({"branch": "gemini/test-pr", "body": "설명", "files": [{"path": "./docs/ai-log/test.md", "content": "# ok"}]}, YA)
+assert ok["files"][0]["path"] == "docs/ai-log/test.md"
+assert ok["body"].startswith("owner: gemini")
+
+# 2. 번들 원본 버그: lstrip("./") 가 ".github" 를 "github" 로 바꿔 막기를 빠져나가던 것
+bad(one(".github/workflows/x.yml"))
+bad(one("./.github/workflows/x.yml"))
+bad(one("hq/.github/x.yml"))
+
+# 3. 브랜치
+for b in ["main", "gemini/", "gemini/../main", "feature/x", "gemini/a b", "gemini/x.lock", "gemini//x"]:
+    bad(one("docs/a.md", branch=b))
+
+# 4. 경로
+for p in ["", "/etc/passwd", "../x.md", "docs/../../x", "a/./b.md", ".git/config", "wrangler.jsonc", "hq/wrangler.jsonc",
+          "wrangler.toml", ".dev.vars", ".env", ".env.local", "config/client_secret.json", "certs/server.pem", "id.key"]:
+    bad(one(p))
+
+# 5. tis 주문 경로·위험 한도(소유자만) — 다른 저장소에서는 허용되는 이름도 tis에서는 막힘
+for p in ["src/trading/order.ts", "src/trading/x/y.ts", "test/trading.test.ts", "test/crypto-paper.test.ts",
+          "src/risk-limits.ts", "src/kill-switch.ts", "src/kiwoom-client.ts", "src/broker.ts"]:
+    bad(one(p), TIS)
+g.validate_pr_plan(one("src/analysis/screener.ts"), TIS)
+g.validate_pr_plan(one("src/risk-limits.md"), YA)
+
+# 6. 비밀값 모양
+for c in ["AIza" + "0123456789abcdefghijKL", "ghp_" + "a" * 24, "github_pat_" + "b" * 24, "sk_live_" + "c" * 10,
+          "-----BEGIN RSA PRIVATE KEY-----"]:
+    bad(one("docs/a.md", c))
+
+# 7. 개수·크기·중복·형식
+bad({"branch": "gemini/t", "files": [{"path": f"d/{i}.md", "content": "x"} for i in range(11)]})
+bad(one("docs/a.md", "x" * 100_001))
+bad({"branch": "gemini/t", "files": [{"path": "a.md", "content": "1"}, {"path": "./a.md", "content": "2"}]})
+bad({"branch": "gemini/t", "files": []})
+bad({"branch": "gemini/t", "files": [{"path": "a.md", "content": 3}]})
+
+# 8. Gemini 응답에서 JSON 꺼내기
+plan = g.parse_plan_text('설명\n```json\n{"branch":"gemini/a","files":[{"path":"a.md","content":"}"}]}\n```')
+assert plan["files"][0]["content"] == "}"
+assert g.parse_plan_text('{"branch":"gemini/b","files":[]}')["branch"] == "gemini/b"
+try:
+    g.parse_plan_text("JSON 없음")
+    raise AssertionError("JSON 아님은 실패해야 함")
+except ValueError:
+    pass
+
+# 9. 실제 git으로 끝까지: 새 브랜치에 커밋·푸시, main은 그대로, PR API 호출 1번, 같은 브랜치 다시 만들기 거절
+with tempfile.TemporaryDirectory() as tmp:
+    remote, work = os.path.join(tmp, "remote.git"), os.path.join(tmp, "work")
+    run = lambda *a, cwd=tmp: subprocess.run(list(a), cwd=cwd, check=True, capture_output=True, text=True).stdout
+    run("git", "init", "-q", "--bare", "-b", "main", remote)
+    run("git", "clone", "-q", remote, work)
+    run("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init", cwd=work)
+    run("git", "push", "-q", "origin", "HEAD:refs/heads/main", cwd=work)
+    calls = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_urlopen(req, timeout=0):
+        calls.append(json.loads(req.data))
+        assert req.full_url.endswith(f"/repos/{YA}/pulls")
+        return Resp(json.dumps({"html_url": "https://github.com/x/pull/1", "head": {"ref": "gemini/e2e"}}).encode())
+
+    with mock.patch.object(g.urllib.request, "urlopen", fake_urlopen):
+        out = g.create_pr_from_plan({"branch": "gemini/e2e", "title": "시험", "files": [{"path": "docs/ai-log/e2e.md", "content": "# e2e\n"}]}, YA, "tok", base_dir=work)
+    assert out["html_url"].endswith("/pull/1")
+    assert calls == [{"title": "시험", "body": "owner: gemini\n\n", "head": "gemini/e2e", "base": "main"}]
+    heads = run("git", "ls-remote", "--heads", remote)
+    assert "refs/heads/gemini/e2e" in heads
+    main_files = run("git", "ls-tree", "-r", "--name-only", "main", cwd=remote)
+    assert "docs/ai-log/e2e.md" not in main_files, "main에는 아무것도 안 들어간다"
+    author = run("git", "log", "-1", "--format=%an", "gemini/e2e", cwd=remote).strip()
+    assert author == "gemini-bot"
+    run("git", "checkout", "-q", "main", cwd=work)
+    with mock.patch.object(g.urllib.request, "urlopen", fake_urlopen):
+        try:
+            g.create_pr_from_plan({"branch": "gemini/e2e", "files": [{"path": "docs/x.md", "content": "y"}]}, YA, "tok", base_dir=work)
+            raise AssertionError("이미 있는 브랜치는 거절")
+        except ValueError:
+            pass
+    assert len(calls) == 1
+
+# 10. 작업 스크립트: 프롬프트에 본문 속 기존 파일 내용이 들어간다
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", ".github", "scripts")))
+cwd = os.getcwd()
+os.chdir(os.path.abspath(os.path.join(HERE, "..")))
+try:
+    import gemini_unified_task as t
+    pr_prompt = t.build_pr_prompt(1, "제목", "AGENTS.md 의 문구를 고쳐 주세요. ../etc/passwd 도", "[규칙]")
+    assert "--- AGENTS.md" in pr_prompt and "passwd" not in pr_prompt.split("[현재 파일]")[-1]
+finally:
+    os.chdir(cwd)
+
+# 11. tis: 바뀐 줄에 owner-gate 단어가 있으면 거절, 기존 줄 그대로면 허용, 다른 저장소는 상관없음
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "src"))
+    with open(os.path.join(tmp, "src", "index.ts"), "w", encoding="utf-8") as f:
+        f.write("const mode = env.TRADING_MODE;\nexport {};\n")
+    keep = g.validate_pr_plan(one("src/index.ts", "const mode = env.TRADING_MODE;\nexport {}; // 주석\n"), TIS)
+    g.check_tis_owner_words(keep, tmp)
+    for c in ["const x = env.RISK_MAX_DAILY_LOSS;", "await broker.submitOrder(o);", "if (env.KIWOOM_APP_KEY) {}"]:
+        p = g.validate_pr_plan(one("src/index.ts", "const mode = env.TRADING_MODE;\n" + c + "\n"), TIS)
+        try:
+            g.check_tis_owner_words(p, tmp)
+            raise AssertionError("tis 주문 단어는 거절: " + c)
+        except ValueError:
+            pass
+    with mock.patch.object(g, "_git", side_effect=AssertionError("git까지 가면 안 됨")):
+        try:
+            g.create_pr_from_plan(one("src/new.ts", "submitOrder()"), TIS, "tok", base_dir=tmp)
+            raise AssertionError("create_pr_from_plan도 거절")
+        except ValueError:
+            pass
+
+print("gemini_pr_apply.test.py OK")
