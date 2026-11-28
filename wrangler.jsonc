@@ -16,10 +16,12 @@
       "head_sampling_rate": 0.01
     }
   },
-  // Live schedule is this analysis cron only (22:30 UTC = 07:30 KST). It refreshes macro data,
-  // signal outcomes, and watchlist price caches. It does not call the broker.
-  // Re-enabling auto-trading later means adding "*/15 * * * 1-5" back. The Cloudflare free
-  // plan allows 5 cron triggers per account (dogubox 1, younghak-ai 3, tis 1).
+  // Live schedule is "*/15 * * * *" (every 15 minutes, weekends included). Each tick runs the
+  // paper auto-trade path. Weekday 22:30–22:44 UTC also refreshes macro data, signal outcomes,
+  // and watchlist price caches. 00:00–00:14 UTC writes the paper daily record.
+  // In paper mode this records crypto paper orders (BTCUSDT, ETHUSDT) on the paper ledger.
+  // Stock orders stay blocked until Kiwoom keys are set. Do not edit the cron expression here.
+  // The Cloudflare free plan allows 5 cron triggers per account (dogubox 1, younghak-ai 3, tis 1).
   "triggers": {
     "crons": ["*/15 * * * *"]
   },

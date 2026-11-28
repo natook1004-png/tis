@@ -1,6 +1,6 @@
 # TIS
 
-Younghak AI와 분리된 투자 분석·주문 Worker입니다. 분석 API는 읽기 키로 열고, 주문 API는 그와 다른 거래 키로만 엽니다. 자동매매는 기본적으로 꺼져 있습니다.
+Younghak AI와 분리된 투자 분석·주문 Worker입니다. 분석 API는 읽기 키로 열고, 주문 API는 그와 다른 거래 키로만 엽니다. 배포된 크론은 15분마다 돌고, 모의 모드에서는 코인 모의 주문을 장부에 남깁니다. 값이 비어 있을 때의 코드 기본 모드는 꺼짐입니다.
 
 Younghak AI 저장소의 병합된 TIS5 런타임(`cloudflare/tis5-analysis-runtime.js`, `tis3-decision-engine.js`, 스펙, `tests/policy/tis5-analysis-runtime.test.mjs`, PR #263)은 이 환경에서 읽을 수 없었습니다. 점수, 알파 진입, 256 반전, 기초자산 노출은 함께 전달된 레거시 ETF 모듈과 이슈에 적힌 256 규칙을 기준으로 다시 구현했습니다. 상대강도·수급은 확인 조건을 막지 않고, 값이 없으면 `null`로 남깁니다. 레버리지 괴리 지표와 키움 주문 계층은 이 저장소에서 새로 작성했습니다.
 
@@ -82,7 +82,7 @@ curl -X POST -H "Authorization: Bearer $TIS_READ_KEY" https://<worker>/api/analy
 - 확신도는 피보나치 비율·교대·시간 비율로 매긴 5~90의 상대 점수입니다. 확률이 아닙니다. 후보마다 무효화 가격과 피보나치 참고 가격을 함께 줍니다.
 - 일봉이 60개 미만이면 `UNMEASURED`, 200개 미만이면 `PARTIAL`입니다. 주문과 연결되지 않습니다.
 
-`GET /api/macro`와 시그널 경로는 읽기 키가 필요합니다. `/health`만 인증 없이 두고, 시세·국면은 공개하지 않습니다. 매크로 응답이 없으면 그 요청에서 한 번 계산해 KV `macro:panel:v1`에 넣습니다. 평일 22:30 UTC 크론도 같은 캐시를 갱신하고, 만기된 시그널의 5/20/60 거래일 성과를 채웁니다. 이 크론은 주문을 만들지 않습니다.
+`GET /api/macro`와 시그널 경로는 읽기 키가 필요합니다. `/health`만 인증 없이 두고, 시세·국면은 공개하지 않습니다. 매크로 응답이 없으면 그 요청에서 한 번 계산해 KV `macro:panel:v1`에 넣습니다. 배포된 크론은 `*/15 * * * *`(15분마다)입니다. 그중 평일 22:30 UTC 칸이 같은 매크로 캐시를 갱신하고, 만기된 시그널의 5/20/60 거래일 성과를 채웁니다. 그 분석 작업은 주문을 만들지 않습니다. 모의 모드에서는 같은 크론의 매매 작업이 BTCUSDT·ETHUSDT 모의 주문을 모의 장부에 남기고, 주식 주문은 키움 키가 설정되기 전까지 막힙니다.
 
 대시보드의 **신호 조회**는 `GET /api/signals/recent`와 `GET /api/signals/stats`만 다시 읽습니다. **분석 실행**은 `POST /api/analysis/run`입니다. 인증은 다른 분석 API와 같은 읽기 범위(`Authorization: Bearer <TIS_READ_KEY>`, 거래 키도 읽기 범위로는 통과)입니다. 대시보드와 엘리엇 화면은 이 브라우저에 저장한 같은 읽기 키(`localStorage`의 `tisReadKey`)만 보내며 거래 키는 브라우저에 두지 않습니다. 예전 탭 저장(`sessionStorage`)이 있으면 한 번 옮기고, 서버가 401을 주면 저장한 키를 지운 뒤 다시 묻습니다. 429이면 그 키를 그대로 둡니다. 이 경로는 `runAnalysisCron`만 호출합니다. 브로커를 만들지 않고 `handleScheduled`·`runAutoTrade`·`submitOrder`로 가지 않습니다. 응답은 `analysisOnly: true`, `ordersAttempted: 0`, `orderPlaced: false`입니다. 서버의 `tradingMode`·`tradeExecution`이 켜져 있어도 이 요청의 주문 횟수는 0입니다. 직전 실행 후 5분(`ANALYSIS_RUN_COOLDOWN_MS`) 안에는 `429 ANALYSIS_COOLDOWN`과 `Retry-After`를 반환합니다. 인증에 실패한 요청은 쿨다운을 차지하지 않습니다. 새 시크릿은 없습니다.
 
@@ -160,7 +160,7 @@ curl -X POST -H "Authorization: Bearer $TIS_TRADE_KEY" \
 
 ## 자동매매
 
-배포된 크론은 평일 22:30 UTC(한국시간 07:30) 하나뿐입니다. 매크로 캐시, 시그널 성과, 관심종목 시세 캐시만 갱신하고 주문은 만들지 않습니다. 자동매매를 다시 켜려면 `wrangler.jsonc`에 `*/15 * * * 1-5`를 되넣어야 합니다. Cloudflare 무료 플랜은 계정당 크론 5개입니다. 지금은 dogubox 1, younghak-ai 3, tis 1이라 15분 크론을 추가하면 한도에 닿습니다. 장중 판단이 필요하면 한국 정규장 09:00–15:30 KST, 미국 정규장 09:30–16:00 ET를 쓰고, 휴장 달력은 2026–2027만 들어 있습니다.
+배포된 크론은 `*/15 * * * *`(15분마다, 주말 포함) 하나입니다. Cloudflare 무료 플랜은 계정당 크론 5개입니다. 지금은 dogubox 1, younghak-ai 3, tis 1이라 이 하나만을 씁니다. 15분마다 모의 자동매매가 돌고, 평일 22:30–22:44 UTC(한국 07:30) 칸에서 매크로·시그널 성과·관심종목 시세 캐시를 갱신하며, 매일 UTC 00:00–00:14(한국 09:00) 칸에서 모의 하루 기록을 남깁니다. 모의 모드의 코인 BTCUSDT·ETHUSDT는 거래소를 부르지 않고 모의 장부에 체결을 적습니다. 주식 주문은 키움 키가 설정되기 전까지 나가지 않습니다. 장중 판단이 필요하면 한국 정규장 09:00–15:30 KST, 미국 정규장 09:30–16:00 ET를 쓰고, 휴장 달력은 2026–2027만 들어 있습니다.
 
 자동 주문이 나가려면 다음이 모두 필요합니다.
 
@@ -214,7 +214,7 @@ npx wrangler secret put LIVE_TRADING_CONFIRM
 
 `LIVE_TRADING_CONFIRM`은 실전 전까지 `false`로 둡니다. 실전으로 바꿀 때만 그 시크릿을 `true`로 바꾸고, `TRADING_MODE`를 `live`로 바꾼 뒤 배포합니다. 모의투자와 실전 앱 키는 다릅니다. 이 Worker는 키 한 쌍만 저장하므로, paper로 둘 때는 모의 키를, live로 둘 때는 실전 키를 넣습니다.
 
-GitHub 배포 워크플로는 `main` push에서만 동작합니다. 저장소 시크릿 `CLOUDFLARE_API_TOKEN`과 `CLOUDFLARE_ACCOUNT_ID`가 없으면 배포 잡을 건너뜁니다. 이 둘은 Cloudflare API용이고 Worker의 읽기 키나 키움 키가 아닙니다. 토큰 권한은 해당 계정의 Workers 스크립트 배포로 한정하면 됩니다.
+GitHub Actions Deploy 워크플로는 없습니다. main에 Merge되면 Cloudflare Workers Builds가 배포합니다. 빌드 명령은 `npm ci && npm test && npm run typecheck`입니다.
 
 로컬 값은 `.dev.vars.example`을 `.dev.vars`로 복사해 채웁니다. `.dev.vars`는 git에 올리지 않습니다.
 
