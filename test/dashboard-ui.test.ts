@@ -7,6 +7,10 @@ describe("dashboard presentation", () => {
     expect(DASHBOARD_HTML).toContain('href="#status"');
     expect(DASHBOARD_HTML).toContain('href="#signals"');
     expect(DASHBOARD_HTML).toContain('href="#journal"');
+    expect(DASHBOARD_HTML).toContain('href="#paper"');
+    expect(DASHBOARD_HTML).toContain("모의투자 기록");
+    expect(DASHBOARD_HTML).toContain("/api/paper/trades");
+    expect(DASHBOARD_HTML).toContain("실거래 기록은 이 표에 넣지 않습니다");
     expect(DASHBOARD_HTML).toContain("position:sticky");
     expect(DASHBOARD_HTML).toContain("--sidebar");
     expect(DASHBOARD_HTML).toContain('data-theme');
@@ -36,6 +40,10 @@ describe("dashboard presentation", () => {
     const response = dashboardResponse();
     expect(response.headers.get("content-security-policy")).toContain("connect-src 'self'");
     expect(response.headers.get("content-security-policy")).toContain("form-action 'none'");
+    const scripts = [...DASHBOARD_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    const app = scripts.at(-1)?.[1] ?? "";
+    expect(app).toContain("function renderPaper");
+    new Function(app);
   });
 });
 
