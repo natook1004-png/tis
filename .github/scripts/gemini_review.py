@@ -1,22 +1,35 @@
 #!/usr/bin/env python3
-"""PR 변경 내용을 Gemini API(무료 사용량)에 보내 독립 검토를 받고 PR 댓글로 남긴다.
+"""PR 변경 내용을 무료 제공자 사슬로 검토하고 PR 댓글로 남긴다.
 
-- PR 코드를 실행하지 않는다. GitHub REST로 diff만 받는다.
-- EXCLUDE_PATHS(콤마 구분 접두사)에 걸리는 파일은 Gemini로 보내지 않는다.
-- API 키는 헤더(x-goog-api-key)로만 보내고 출력하지 않는다.
-- 429/500/503만 재시도하고, 끝까지 실패하면 이유를 댓글로 남기고 실패로 끝낸다.
+순서 (비밀값이 있는 단계만, 오류·429·빈 응답이면 다음):
+  1. Gemini        GEMINI_API_KEY
+  2. Groq          GROQ_API_KEY
+  3. Cloudflare    CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_AI_TOKEN
+
+로그에는 제공자 이름만 찍는다. 키·계정 ID·응답 본문은 출력하지 않는다.
+PR 코드는 실행하지 않고 GitHub REST로 diff만 읽는다.
+EXCLUDE_PATHS(콤마 구분 접두사)에 걸리는 파일은 보내지 않는다.
+유료 플랜·유료 서비스 티어는 요청하지 않는다.
 """
-import json, os, re, sys, time, urllib.request, urllib.error
+import json, os, re, sys, urllib.request, urllib.error
 
 REPO = os.environ["GITHUB_REPOSITORY"]
 PR = os.environ["PR_NUMBER"]
 GH = os.environ["GITHUB_TOKEN"]
-KEY = os.environ.get("GEMINI_API_KEY", "")
-MODEL = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
 EXCLUDE = [p.strip() for p in os.environ.get("EXCLUDE_PATHS", "").split(",") if p.strip()]
 GUIDE = os.environ.get("REVIEW_GUIDE", "")
 MAX_CHARS = 180_000
-API = "https://generativelanguage.googleapis.com/v1beta"
+TIMEOUT = 240
+# Gemini 모델은 이 상수만 쓴다. 환경 변수로 다른 이름을 받지 않는다.
+GEMINI_MODEL = "gemini-flash-latest"
+# Groq 모델은 이 상수 한 곳. GROQ_MODEL 이 있으면 그 값만 쓴다.
+GROQ_MODEL_DEFAULT = "qwen/qwen3.8-27b"
+# 2026-11-30 카탈로그에서 확인한 텍스트 생성 모델.
+# 무료 Neurons 한도 안에서 동작하고, 유료 플랜 전용 목록에 없다.
+CF_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+CF_URL = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
 
 
 def gh(path, accept="application/vnd.github+json", data=None, method="GET"):
@@ -31,7 +44,7 @@ def gh(path, accept="application/vnd.github+json", data=None, method="GET"):
 
 
 def comment(text):
-    gh(f"/issues/{PR}/comments", data={"body": text}, method="POST")
+    gh(f"/issues/{PR}/comments", data={"body": text[:65000]}, method="POST")
 
 
 def split_diff(diff):
@@ -48,60 +61,148 @@ def split_diff(diff):
     return "".join(kept), skipped
 
 
-def gemini(prompt, model):
-    body = json.dumps({"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                       "generationConfig": {"temperature": 0.2}}).encode()
-    last = ""
-    for attempt in range(4):  # 429/500/503 재시도, 시간 초과는 1번만 재시도
-        req = urllib.request.Request(f"{API}/models/{model}:generateContent", data=body, method="POST",
-                                     headers={"x-goog-api-key": KEY, "Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=480) as r:
-                j = json.loads(r.read())
-            parts = (j.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
-            text = "".join(p.get("text", "") for p in parts).strip()
-            if not text:
-                raise RuntimeError("빈 응답: " + json.dumps(j.get("promptFeedback", {}), ensure_ascii=False))
-            return text
-        except urllib.error.HTTPError as e:
-            msg = e.read().decode("utf-8", "replace")[:500]
-            last = f"HTTP {e.code}: {msg}"
-            if e.code == 404:
-                raise LookupError(f"모델 '{model}' 없음: {last}")
-            if e.code not in (429, 500, 503):
-                raise RuntimeError(last)
-            time.sleep(15 * (attempt + 1))
-        except (TimeoutError, OSError) as e:
-            last = f"응답 시간 초과·연결 오류: {e}"
-            if attempt >= 1:
-                break
-    if last.startswith("HTTP 429"):
-        raise RuntimeError("무료 사용량 한도 초과(429). 유료 전환하지 않고 멈춤. 나중에 다시 요청하세요.")
-    raise RuntimeError(last)
-
-
-def fallback_models(primary):
-    """과부하(503) 등으로 실패하면 같은 키로 쓸 수 있는 다른 flash 계열 모델을 고른다(이름을 추측하지 않고 목록 API로 확인)."""
+def post_json(url, payload, headers):
+    """성공한 JSON만 돌려준다. 실패 본문·주소·상태는 남기지 않는다."""
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode(), method="POST",
+        headers={"Content-Type": "application/json", **headers})
     try:
-        req = urllib.request.Request(f"{API}/models?pageSize=200", headers={"x-goog-api-key": KEY})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            models = json.loads(r.read()).get("models", [])
-    except Exception as e:
-        print(f"모델 목록 조회 실패: {e}", flush=True)
-        return []
-    names = [m["name"].split("/", 1)[-1] for m in models
-             if "generateContent" in m.get("supportedGenerationMethods", [])]
-    pat = re.compile(r"^gemini-(\d+(?:\.\d+)?)-flash(-lite)?$")
-    cands = [n for n in names if pat.match(n) and n != primary]
-    cands.sort(key=lambda n: (float(pat.match(n).group(1)), pat.match(n).group(2) is None), reverse=True)
-    print("대체 후보: " + ", ".join(cands[:5]), flush=True)
-    return cands
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        try:
+            e.read()
+        except Exception:
+            pass
+        return None
+    except Exception:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8", "replace"))
+    except Exception:
+        return None
+
+
+def gemini_text(payload):
+    if not isinstance(payload, dict):
+        return ""
+    candidates = payload.get("candidates") or []
+    if not candidates or not isinstance(candidates[0], dict):
+        return ""
+    parts = ((candidates[0].get("content") or {}).get("parts")) or []
+    return "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+
+
+def chat_text(payload):
+    if not isinstance(payload, dict) or payload.get("success") is False:
+        return ""
+    node = payload.get("result") if isinstance(payload.get("result"), dict) else payload
+    response = node.get("response")
+    if isinstance(response, str) and response.strip():
+        return response.strip()
+    choices = node.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        return ""
+    msg = choices[0].get("message") or {}
+    if not isinstance(msg, dict):
+        return ""
+    content = msg.get("content")
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    if isinstance(content, list):
+        bits = []
+        for part in content:
+            if isinstance(part, str):
+                bits.append(part)
+            elif isinstance(part, dict) and isinstance(part.get("text"), str):
+                bits.append(part["text"])
+        joined = "".join(bits).strip()
+        if joined:
+            return joined
+    for key in ("reasoning", "reasoning_content"):
+        val = msg.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def groq_model():
+    return os.environ.get("GROQ_MODEL", "").strip() or GROQ_MODEL_DEFAULT
+
+
+def cloudflare_ready():
+    account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    token = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
+    return bool(token) and re.fullmatch(r"[A-Za-z0-9]{8,64}", account) is not None
+
+
+def call_gemini(prompt):
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        return ""
+    payload = post_json(
+        GEMINI_URL.format(model=GEMINI_MODEL),
+        {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+         "generationConfig": {"temperature": 0.2}},
+        {"x-goog-api-key": key})
+    return gemini_text(payload)
+
+
+def call_groq(prompt):
+    key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not key:
+        return ""
+    payload = post_json(
+        GROQ_URL,
+        {"model": groq_model(),
+         "messages": [{"role": "user", "content": prompt}],
+         "temperature": 0.2,
+         "max_tokens": 4096,
+         "reasoning_effort": "none"},
+        {"Authorization": f"Bearer {key}"})
+    return chat_text(payload)
+
+
+def call_cloudflare(prompt):
+    account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    token = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
+    if not cloudflare_ready():
+        return ""
+    payload = post_json(
+        CF_URL.format(account=account, model=CF_MODEL),
+        {"messages": [{"role": "user", "content": prompt}],
+         "temperature": 0.2, "max_tokens": 4096},
+        {"Authorization": f"Bearer {token}"})
+    return chat_text(payload)
+
+
+def providers():
+    steps = []
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        steps.append(("gemini", call_gemini))
+    if os.environ.get("GROQ_API_KEY", "").strip():
+        steps.append(("groq", call_groq))
+    if cloudflare_ready():
+        steps.append(("cloudflare", call_cloudflare))
+    return steps
+
+
+def review_with_fallback(prompt):
+    """(제공자 이름 또는 None, 검토 문장, 시도한 제공자 이름 목록)."""
+    tried = []
+    for name, fn in providers():
+        tried.append(name)
+        print(name, flush=True)
+        try:
+            text = fn(prompt)
+        except Exception:
+            continue
+        if isinstance(text, str) and text.strip():
+            return name, text.strip(), tried
+    return None, "", tried
 
 
 def main():
-    if not KEY:
-        comment("Gemini 검토를 못 했습니다: 저장소 비밀값 `GEMINI_API_KEY`가 없습니다.")
-        sys.exit(1)
     pr = gh(f"/pulls/{PR}")
     diff = gh(f"/pulls/{PR}", accept="application/vnd.github.v3.diff")
     sent, skipped = split_diff(diff)
@@ -132,28 +233,21 @@ def main():
 {sent or '(보낼 변경 없음)'}
 """
     head = pr["head"]["sha"][:7]
-    tried, review, used, errors = [], None, None, []
-    for model in [MODEL] + fallback_models(MODEL):
-        if len(tried) >= 3:
-            break
-        tried.append(model)
-        try:
-            review, used = gemini(prompt, model), model
-            break
-        except Exception as e:
-            errors.append(f"`{model}`: {str(e)[:300]}")
-            print(f"model {model} failed: {str(e)[:300]}", flush=True)
-            if "429" in str(e) and "한도" in str(e):
-                break
-    if review is None:
-        comment(f"### Gemini 독립 검토 실패\n- 커밋 `{head}`\n" + "".join(f"- {x}\n" for x in errors))
+    used, review, tried = review_with_fallback(prompt)
+    if not review:
+        lines = f"### 독립 검토 실패\n- 커밋 `{head}`\n"
+        if not tried:
+            lines += "- 설정된 제공자 비밀값이 없습니다.\n"
+        else:
+            lines += "".join(f"- {name}\n" for name in tried)
+        comment(lines)
         sys.exit(1)
     note = []
     if skipped:
         note.append("보내지 않은 파일(규칙상 제외): " + ", ".join(f"`{s}`" for s in skipped))
     if truncated:
         note.append("diff가 길어 뒷부분은 보내지 않음")
-    comment(f"### Gemini 독립 검토\n- 커밋 `{head}` · 모델 `{used}` · 무료 사용량\n"
+    comment(f"### 독립 검토\n- 커밋 `{head}` · 제공자 `{used}` · 무료 사용량\n"
             + "".join(f"- {n}\n" for n in note) + "\n" + review
             + "\n\n<sub>참고 의견입니다. Merge 결정은 Claude 검증과 소유자 판단으로 합니다.</sub>")
 
