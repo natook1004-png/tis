@@ -47,6 +47,29 @@ def comment(text):
     gh(f"/issues/{PR}/comments", data={"body": text[:65000]}, method="POST")
 
 
+def list_comments():
+    out = []
+    for page in range(1, 6):
+        batch = gh(f"/issues/{PR}/comments?per_page=100&page={page}")
+        if not isinstance(batch, list) or not batch:
+            break
+        out.extend(item for item in batch if isinstance(item, dict))
+        if len(batch) < 100:
+            break
+    return out
+
+
+def review_marker(sha):
+    return f"<!-- gemini-review sha={sha} -->"
+
+
+def already_reviewed(comments, sha):
+    if not sha:
+        return False
+    mark = review_marker(sha)
+    return any(mark in (item.get("body") or "") for item in comments if isinstance(item, dict))
+
+
 def split_diff(diff):
     kept, skipped = [], []
     for block in re.split(r"(?m)^(?=diff --git )", diff):
@@ -204,6 +227,10 @@ def review_with_fallback(prompt):
 
 def main():
     pr = gh(f"/pulls/{PR}")
+    sha = str((pr.get("head") or {}).get("sha") or "")
+    if already_reviewed(list_comments(), sha):
+        print("skip", flush=True)
+        return
     diff = gh(f"/pulls/{PR}", accept="application/vnd.github.v3.diff")
     sent, skipped = split_diff(diff)
     truncated = len(sent) > MAX_CHARS
@@ -232,8 +259,11 @@ def main():
 [diff{' — 길이 제한으로 뒷부분 잘림' if truncated else ''}]
 {sent or '(보낼 변경 없음)'}
 """
-    head = pr["head"]["sha"][:7]
+    head = sha[:7]
     used, review, tried = review_with_fallback(prompt)
+    if already_reviewed(list_comments(), sha):
+        print("skip", flush=True)
+        return
     if not review:
         lines = f"### 독립 검토 실패\n- 커밋 `{head}`\n"
         if not tried:
@@ -247,9 +277,12 @@ def main():
         note.append("보내지 않은 파일(규칙상 제외): " + ", ".join(f"`{s}`" for s in skipped))
     if truncated:
         note.append("diff가 길어 뒷부분은 보내지 않음")
-    comment(f"### 독립 검토\n- 커밋 `{head}` · 제공자 `{used}` · 무료 사용량\n"
+    body = (f"### 독립 검토\n- 커밋 `{head}` · 제공자 `{used}` · 무료 사용량\n"
             + "".join(f"- {n}\n" for n in note) + "\n" + review
             + "\n\n<sub>참고 의견입니다. Merge 결정은 Claude 검증과 소유자 판단으로 합니다.</sub>")
+    if sha:
+        body = body.rstrip() + "\n" + review_marker(sha) + "\n"
+    comment(body)
 
 
 if __name__ == "__main__":

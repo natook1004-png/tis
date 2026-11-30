@@ -6,8 +6,11 @@ on:
     paths:
       - '.github/scripts/gemini_pr_apply.py'
       - '.github/scripts/gemini_unified_task.py'
+      - '.github/scripts/gemini_review.py'
       - '.github/workflows/gemini-unified.yml'
+      - '.github/workflows/gemini-review.yml'
       - 'test/gemini_pr_apply.test.py'
+      - 'test/gemini_review_once.test.py'
 
 permissions:
   contents: read
@@ -22,3 +25,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 test/gemini_pr_apply.test.py
+      - run: python3 test/gemini_review_once.test.py
