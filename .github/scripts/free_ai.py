@@ -58,9 +58,33 @@ def _cut(prompt, n):
     return prompt if len(prompt) <= n else prompt[:n] + CUT_NOTE
 
 
+def groq_models():
+    """Groq 에서 지금 쓸 수 있는 글 모델(이름을 추측하지 않는다). OpenAI 계열·음성·안전 분류 모델은 뺀다."""
+    req = urllib.request.Request("https://api.groq.com/openai/v1/models", headers={"Authorization": "Bearer " + GROQ_KEY, "User-Agent": "younghak-ai-review/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            ids = [m.get("id", "") for m in json.loads(r.read()).get("data", []) if m.get("active", True)]
+    except Exception:
+        return []
+    bad = ("openai/", "gpt", "whisper", "guard", "tts", "playai", "prompt-guard", "distil")
+    ok = [i for i in ids if i and not any(b in i.lower() for b in bad)]
+    pref = ("llama-4", "llama-3.3-70b", "llama", "qwen", "kimi", "deepseek", "mistral", "gemma")
+    return sorted(ok, key=lambda i: next((k for k, p in enumerate(pref) if p in i.lower()), len(pref)))
+
+
 def groq(prompt):
-    j = _post("https://api.groq.com/openai/v1/chat/completions", {"Authorization": "Bearer " + GROQ_KEY},
-              {"model": GROQ_MODEL, "temperature": 0.2, "messages": [{"role": "user", "content": _cut(prompt, GROQ_MAX)}]})
+    global GROQ_MODEL
+    body = lambda m: {"model": m, "temperature": 0.2, "messages": [{"role": "user", "content": _cut(prompt, GROQ_MAX)}]}
+    try:
+        j = _post("https://api.groq.com/openai/v1/chat/completions", {"Authorization": "Bearer " + GROQ_KEY}, body(GROQ_MODEL))
+    except RuntimeError as e:
+        if "HTTP 404" not in str(e) and "model_not_found" not in str(e) and "decommissioned" not in str(e):
+            raise
+        alts = [m for m in groq_models() if m != GROQ_MODEL]
+        if not alts:
+            raise
+        GROQ_MODEL = alts[0]  # 댓글에 실제로 쓴 모델 이름이 나가게
+        j = _post("https://api.groq.com/openai/v1/chat/completions", {"Authorization": "Bearer " + GROQ_KEY}, body(GROQ_MODEL))
     text = (((j.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
     if not text:
         raise RuntimeError("빈 응답")
@@ -100,15 +124,16 @@ def review_chain(prompt, gemini_fn, gemini_key, primary, redact=lambda s: s):
                     break  # 키 거부면 다른 Gemini 모델도 같다 → 다음 단계로
     else:
         errors.append("Google AI Studio: GEMINI_API_KEY 없음")
-    for name, ok, fn, model in (("Groq", bool(GROQ_KEY), groq, GROQ_MODEL), ("Cloudflare Workers AI", bool(CF_ACCOUNT and CF_TOKEN), cf_ai, CF_MODEL)):
+    for name, ok, fn in (("Groq", bool(GROQ_KEY), groq), ("Cloudflare Workers AI", bool(CF_ACCOUNT and CF_TOKEN), cf_ai)):
         if not ok:
             miss = ["GROQ_API_KEY"] if name == "Groq" else [n for n, v in (("CLOUDFLARE_ACCOUNT_ID", CF_ACCOUNT), ("CLOUDFLARE_AI_TOKEN", CF_TOKEN)) if not v]
             errors.append(f"{name}: 비밀값 없음({', '.join(miss)}) — 저장소 Settings > Secrets and variables > Actions > Repository secrets 에 이 이름으로")
             continue
         try:
-            return fn(prompt), f"{name} {model}", errors
+            text = fn(prompt)
+            return text, f"{name} {GROQ_MODEL if name == 'Groq' else CF_MODEL}", errors
         except Exception as e:
-            msg = redact(f"`{name} {model}`: {str(e)[:300]}")
+            msg = redact(f"`{name} {GROQ_MODEL if name == 'Groq' else CF_MODEL}`: {str(e)[:300]}")
             errors.append(msg)
             print(f"{name} failed: {msg}", flush=True)
     return None, None, errors

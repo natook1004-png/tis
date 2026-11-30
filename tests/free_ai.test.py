@@ -37,4 +37,18 @@ assert f.has_fallback()
 f.CF_TOKEN = ""
 _, _, errs = f.review_chain("p", gem_fail(503), "", "gemini-flash-latest")
 assert any("CLOUDFLARE_AI_TOKEN" in e and "CLOUDFLARE_ACCOUNT_ID" not in e for e in errs), errs
+# 7) Groq 모델이 없으면(404) 목록에서 OpenAI 계열 아닌 모델로 다시
+import free_ai as f2
+importlib.reload(f2)
+f2.discover_gemini = lambda key, skip, limit=2: []
+posted = []
+def fake_post(url, headers, payload, timeout=180):
+    posted.append(payload["model"])
+    if payload["model"] == "llama-3.3-70b-versatile":
+        raise RuntimeError("HTTP 404: model_not_found")
+    return {"choices": [{"message": {"content": "ok " + payload["model"]}}]}
+f2._post = fake_post
+f2.groq_models = lambda: ["llama-4-scout-x", "qwen-y"]
+text, used, _ = f2.review_chain("p", gem_fail(503), "", "gemini-flash-latest")
+assert posted == ["llama-3.3-70b-versatile", "llama-4-scout-x"] and used == "Groq llama-4-scout-x" and text == "ok llama-4-scout-x", (posted, used)
 print("free_ai: OK")
