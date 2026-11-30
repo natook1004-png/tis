@@ -166,11 +166,14 @@ def build_prompt(
     )
 
 
-def call_gemini(api_key: str, model: str, prompt: str) -> str:
+def call_gemini(api_key: str, model: str, prompt: str, json_mode: bool = False) -> str:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    gen = {"temperature": 0.2}
+    if json_mode:  # /gemini-pr 계획: JSON 으로만 답하게(형식 오류로 중단되던 문제, 2026-11-30)
+        gen["responseMimeType"] = "application/json"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2},
+        "generationConfig": gen,
     }
     req = urllib.request.Request(
         url,
@@ -182,7 +185,7 @@ def call_gemini(api_key: str, model: str, prompt: str) -> str:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
+        with urllib.request.urlopen(req, timeout=150 if json_mode else 45) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         candidates = data.get("candidates") or []
         parts = ((candidates[0].get("content") or {}).get("parts")) if candidates else []
@@ -212,7 +215,7 @@ def fallback_models(api_key: str, primary: str) -> list:
     return cands[:3]
 
 
-def call_gemini_retry(api_key: str, model: str, prompt: str) -> tuple:
+def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = False) -> tuple:
     """과부하·일시 오류(429·500·503)면 같은 모델로 두 번 더(5초·15초 뒤), 그래도 안 되면 다른 무료 flash 모델로. (응답, 쓴 모델)"""
     import time
     last = None
@@ -221,15 +224,15 @@ def call_gemini_retry(api_key: str, model: str, prompt: str) -> tuple:
         if wait:
             time.sleep(wait)
         try:
-            return call_gemini(api_key, model, prompt), model
+            return call_gemini(api_key, model, prompt, json_mode), model
         except RuntimeError as exc:
             last = exc
-            if not any(f"HTTP {c}" in str(exc) for c in (429, 500, 503)):
+            if not (any(f"HTTP {c}" in str(exc) for c in (429, 500, 503)) or "timed out" in str(exc)):
                 break
     for alt in fallback_models(api_key, model):
         tried.append(alt)
         try:
-            return call_gemini(api_key, alt, prompt), alt
+            return call_gemini(api_key, alt, prompt, json_mode), alt
         except RuntimeError as exc:
             last = exc
     raise RuntimeError(f"{last} (시도한 모델: {', '.join(tried)})")
@@ -363,7 +366,12 @@ def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_
                             "`/gemini-pr` 은 이슈 댓글에서만 씁니다(PR 위에 또 PR을 만들지 않음). 이슈를 만들고 그 이슈에 댓글로 달아 주세요.")
         return
     try:
-        text, used = call_gemini_retry(api_key, model, build_pr_prompt(issue_number, issue_title, issue_body, guides_block, extra))
+        prompt = build_pr_prompt(issue_number, issue_title, issue_body, guides_block, extra)
+        text, used = call_gemini_retry(api_key, model, prompt, json_mode=True)
+        try:
+            parse_plan_text(text)
+        except ValueError:  # 형식이 틀리면 한 번 더 받는다
+            text, used = call_gemini_retry(api_key, model, prompt, json_mode=True)
         pr = create_pr_from_plan(parse_plan_text(text), repo_full_name, gh_token)
         files = ", ".join(f.get("path", "") for f in (parse_plan_text(text).get("files") or [])[:10])
         reply = (
