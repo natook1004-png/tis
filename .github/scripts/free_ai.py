@@ -2,18 +2,18 @@
 """무료 AI 3단 Fallback (2026-11-30 사장님 지시). 유료 전환·결제는 하지 않는다.
 
 1순위 Google AI Studio 무료 모델: GEMINI_MODEL(기본 gemini-flash-latest) → gemini-2.5-flash-lite → gemini-2.0-flash
-2순위 Groq 무료(GROQ_API_KEY): GROQ_MODEL(기본 llama-3.3-70b-versatile)
+2순위 Groq 무료(GROQ_API_KEY): GROQ_MODEL(기본 openai/gpt-oss-120b)
 3순위 Cloudflare Workers AI 무료 사용량(CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_AI_TOKEN): @cf/meta/llama-3.3-70b-instruct-fp8-fast
 
 - 키 값은 헤더로만 보내고 출력하지 않는다. 오류 글은 호출한 쪽 redact()로 가린 뒤 댓글에 쓴다.
 - 2·3순위는 무료 등급의 입력 한도가 작아 프롬프트 앞부분만 보낸다(잘렸다고 표시).
-- GPT·OpenAI 계열 모델은 기본값으로 쓰지 않는다(2026-11-02 결정). GROQ_MODEL 변수로만 바꿀 수 있다.
+- GPT 계열도 무료 사용량이면 쓴다(2026-11-30 사장님 결정으로 'GPT 배제' 규칙 폐지). 유료 호출은 여전히 하지 않는다.
 """
 import json, os, urllib.request, urllib.error
 
 GEMINI_FALLBACKS = [m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-2.5-flash-lite,gemini-2.0-flash").split(",") if m.strip()]
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "")
-GROQ_MODEL = os.environ.get("GROQ_MODEL") or "llama-3.3-70b-versatile"
+GROQ_MODEL = os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b"
 CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
 CF_TOKEN = os.environ.get("CLOUDFLARE_AI_TOKEN", "")
 CF_MODEL = os.environ.get("CF_AI_MODEL") or "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
@@ -59,16 +59,16 @@ def _cut(prompt, n):
 
 
 def groq_models():
-    """Groq 에서 지금 쓸 수 있는 글 모델(이름을 추측하지 않는다). OpenAI 계열·음성·안전 분류 모델은 뺀다."""
+    """Groq 에서 지금 쓸 수 있는 글 모델(이름을 추측하지 않는다). 음성·안전 분류 모델은 뺀다."""
     req = urllib.request.Request("https://api.groq.com/openai/v1/models", headers={"Authorization": "Bearer " + GROQ_KEY, "User-Agent": "younghak-ai-review/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             ids = [m.get("id", "") for m in json.loads(r.read()).get("data", []) if m.get("active", True)]
     except Exception:
         return []
-    bad = ("openai/", "gpt", "whisper", "guard", "tts", "playai", "prompt-guard", "distil")
+    bad = ("whisper", "guard", "tts", "playai", "distil")
     ok = [i for i in ids if i and not any(b in i.lower() for b in bad)]
-    pref = ("llama-4", "llama-3.3-70b", "llama", "qwen", "kimi", "deepseek", "mistral", "gemma")
+    pref = ("gpt-oss-120b", "gpt-oss", "llama-4", "llama-3.3-70b", "llama", "qwen", "kimi", "deepseek", "mistral", "gemma")
     return sorted(ok, key=lambda i: next((k for k, p in enumerate(pref) if p in i.lower()), len(pref)))
 
 

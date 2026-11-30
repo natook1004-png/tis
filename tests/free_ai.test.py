@@ -18,7 +18,7 @@ calls.clear(); f.groq = lambda p: "groq 결과"
 text, used, errs = f.review_chain("p", gem_fail(503), "k", "gemini-flash-latest")
 assert calls == ["gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash"], calls
 assert used.startswith("Groq ") and text == "groq 결과" and len(errs) == 3
-assert "gpt" not in f.GROQ_MODEL.lower() and "openai" not in f.GROQ_MODEL.lower(), "OpenAI 계열 기본값 금지"
+assert f.GROQ_MODEL == "openai/gpt-oss-120b", "무료 GPT 허용(2026-11-30)"
 # 3) 401 이면 다른 Gemini 모델은 건너뛰고 Groq 실패 → Cloudflare
 calls.clear()
 def gfail(p): raise RuntimeError("HTTP 429: rate")
@@ -37,20 +37,20 @@ assert f.has_fallback()
 f.CF_TOKEN = ""
 _, _, errs = f.review_chain("p", gem_fail(503), "", "gemini-flash-latest")
 assert any("CLOUDFLARE_AI_TOKEN" in e and "CLOUDFLARE_ACCOUNT_ID" not in e for e in errs), errs
-# 7) Groq 모델이 없으면(404) 목록에서 OpenAI 계열 아닌 모델로 다시
+# 7) Groq 모델이 없으면(404) 목록에서 다른 모델로 다시
 import free_ai as f2
 importlib.reload(f2)
 f2.discover_gemini = lambda key, skip, limit=2: []
 posted = []
 def fake_post(url, headers, payload, timeout=180):
     posted.append(payload["model"])
-    if payload["model"] == "llama-3.3-70b-versatile":
+    if payload["model"] == "openai/gpt-oss-120b":
         raise RuntimeError("HTTP 404: model_not_found")
     return {"choices": [{"message": {"content": "ok " + payload["model"]}}]}
 f2._post = fake_post
 f2.groq_models = lambda: ["llama-4-scout-x", "qwen-y"]
 text, used, _ = f2.review_chain("p", gem_fail(503), "", "gemini-flash-latest")
-assert posted == ["llama-3.3-70b-versatile", "llama-4-scout-x"] and used == "Groq llama-4-scout-x" and text == "ok llama-4-scout-x", (posted, used)
+assert posted == ["openai/gpt-oss-120b", "llama-4-scout-x"] and used == "Groq llama-4-scout-x" and text == "ok llama-4-scout-x", (posted, used)
 # 8) Gemini 429 면 다른 Gemini 모델을 돌지 않고 바로 다음 단계
 import free_ai as f3
 importlib.reload(f3); f3.discover_gemini = lambda key, skip, limit=2: []
