@@ -18,8 +18,8 @@ permissions:
   issues: write
 
 concurrency:
-  group: gemini-review-${{ github.event.issue.number || inputs.pr }}
-  cancel-in-progress: false
+  group: gemini-review-${{ github.event.issue.number || inputs.pr || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   review:

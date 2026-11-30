@@ -145,4 +145,106 @@ with tempfile.TemporaryDirectory() as tmp:
         except ValueError:
             pass
 
+# 12. 제목 정규화 · 같은 PR 판정 (열린 브랜치, 비슷한 제목, 24시간 안 머지)
+from datetime import datetime, timezone
+
+NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+assert g.normalize_title("[TIS] Hello, World!") == g.normalize_title("hello world")
+assert g.normalize_title("foo-bar") == g.normalize_title("foo   bar")
+assert g.titles_similar("[TIS] Hello, World!", "hello world")
+assert not g.titles_similar("", "hello")
+assert not g.titles_similar("고양이 사진 정리", "주문 한도 문서")
+near_a, near_b = "무료 검토 대체 사슬을 넣는다", "무료 검토 대체 사슬을 넣다"
+assert g.titles_similar(near_a, near_b)
+assert __import__("difflib").SequenceMatcher(None, g.normalize_title(near_a), g.normalize_title(near_b)).ratio() >= 0.85
+
+def pr(number, title, state="open", branch="gemini/other", merged_at=None):
+    return {"number": number, "title": title, "state": state, "head": {"ref": branch}, "merged_at": merged_at}
+
+assert g.find_duplicate_pr([pr(4, "다른 제목", branch="gemini/same")], "gemini/same", "완전 다른 제목", NOW)["number"] == 4
+assert g.find_duplicate_pr([pr(5, "[TIS] Hello, World!", branch="gemini/zzz")], "gemini/new", "hello world", NOW)["number"] == 5
+assert g.find_duplicate_pr(
+    [pr(6, "무료 검토 대체 사슬을 넣는다", state="closed", merged_at="2026-11-30T10:00:00Z")],
+    "gemini/new", near_b, NOW,
+)["number"] == 6
+assert g.find_duplicate_pr(
+    [pr(7, "무료 검토 대체 사슬을 넣는다", state="closed", merged_at="2026-11-29T10:00:00Z")],
+    "gemini/new", near_b, NOW,
+) is None
+assert g.find_duplicate_pr(
+    [pr(8, "무료 검토 대체 사슬을 넣는다", state="closed", merged_at=None)],
+    "gemini/new", near_b, NOW,
+) is None
+assert g.find_duplicate_pr([pr(9, "다른 일", branch="gemini/else")], "gemini/new", "문서 오타", NOW) is None
+
+# 13. .github/ 요청은 docs/ai-log PR을 만들지 않는다
+assert g.request_needs_github_edit("워크플로", ".github/workflows/gemini-review.yml 을 고쳐 주세요")
+assert not g.request_needs_github_edit("docs/readme.md 오타", "not.github.com 링크")
+assert g.plan_blocked_as_github_edit(
+    {"files": [{"path": "docs/ai-log/q.md", "content": "x"}]},
+    ".github/workflows/a.yml 수정",
+)
+assert g.plan_blocked_as_github_edit({"files": [{"path": ".github/workflows/a.yml", "content": "x"}]}, "제목")
+assert not g.plan_blocked_as_github_edit({"files": [{"path": "docs/ai-log/q.md", "content": "x"}]}, "질문만")
+assert g.GITHUB_LOCAL_PR_COMMENT == "`.github/` 수정은 로컬 직접 PR 필요"
+
+# 14. run_gemini_pr: .github 이면 모델·PR 없이 댓글 한 번, 이미 있으면 또 달지 않음
+import gemini_unified_task as task
+
+posted = []
+
+def record_comment(token, repo, number, body):
+    posted.append(body)
+
+with mock.patch.object(task, "post_github_comment", record_comment), \
+     mock.patch.object(task, "list_issue_comments", return_value=[]), \
+     mock.patch.object(task, "call_gemini_retry", side_effect=AssertionError("모델을 부르면 안 됨")), \
+     mock.patch.object(g, "create_pr_from_plan", side_effect=AssertionError("PR을 만들면 안 됨")):
+    task.run_gemini_pr("", "m", "tok", TIS, 3, "워크플로", ".github/workflows/x.yml 수정", False, "", "")
+assert posted == [g.GITHUB_LOCAL_PR_COMMENT]
+posted.clear()
+with mock.patch.object(task, "post_github_comment", record_comment), \
+     mock.patch.object(task, "list_issue_comments", return_value=[{"body": g.GITHUB_LOCAL_PR_COMMENT}]), \
+     mock.patch.object(task, "call_gemini_retry", side_effect=AssertionError("모델을 부르면 안 됨")):
+    task.run_gemini_pr("", "m", "tok", TIS, 3, "워크플로", ".github/ 수정", False, "", "")
+assert posted == []
+
+# 15. 같은 브랜치의 열린 PR이 있으면 만들지 않고 번호만 한 번 알린다
+plan_text = json.dumps({"branch": "gemini/dup", "title": "문서 고침", "files": [{"path": "docs/a.md", "content": "hi"}]})
+created = []
+with mock.patch.object(task, "post_github_comment", record_comment), \
+     mock.patch.object(task, "list_issue_comments", return_value=[]), \
+     mock.patch.object(task, "list_recent_pulls", return_value=[pr(12, "다른 제목", branch="gemini/dup")]), \
+     mock.patch.object(task, "call_gemini_retry", return_value=(plan_text, "gemini-flash-latest")), \
+     mock.patch.object(g, "create_pr_from_plan", side_effect=AssertionError("PR을 만들면 안 됨")):
+    task.run_gemini_pr("key", "m", "tok", YA, 4, "문서", "오타를 고쳐 주세요", False, "[규칙]", "")
+assert posted == [g.duplicate_comment(12)]
+posted.clear()
+with mock.patch.object(task, "post_github_comment", record_comment), \
+     mock.patch.object(task, "list_issue_comments", return_value=[{"body": g.duplicate_comment(12)}]), \
+     mock.patch.object(task, "list_recent_pulls", return_value=[pr(12, "다른 제목", branch="gemini/dup")]), \
+     mock.patch.object(task, "call_gemini_retry", return_value=(plan_text, "gemini-flash-latest")), \
+     mock.patch.object(g, "create_pr_from_plan", side_effect=AssertionError("PR을 만들면 안 됨")):
+    task.run_gemini_pr("key", "m", "tok", YA, 4, "문서", "오타를 고쳐 주세요", False, "[규칙]", "")
+assert posted == []
+
+# 16. 요청 문장에 .github/ 가 없어도 계획이 .github/ 를 고치면 ai-log·PR을 만들지 않는다
+github_plan = json.dumps({"branch": "gemini/gh", "title": "workflow", "files": [{"path": ".github/workflows/a.yml", "content": "name: x\n"}]})
+posted.clear()
+with mock.patch.object(task, "post_github_comment", record_comment), \
+     mock.patch.object(task, "list_issue_comments", return_value=[]), \
+     mock.patch.object(task, "call_gemini_retry", return_value=(github_plan, "gemini-flash-latest")), \
+     mock.patch.object(g, "create_pr_from_plan", side_effect=AssertionError("PR을 만들면 안 됨")):
+    task.run_gemini_pr("key", "m", "tok", YA, 5, "제목", "파일을 고쳐 주세요", False, "[규칙]", "")
+assert posted == [g.GITHUB_LOCAL_PR_COMMENT]
+
+# 17. 겹치는 PR이 없으면 기존처럼 PR을 만든다
+with mock.patch.object(task, "post_github_comment", record_comment), \
+     mock.patch.object(task, "list_issue_comments", return_value=[]), \
+     mock.patch.object(task, "list_recent_pulls", return_value=[]), \
+     mock.patch.object(task, "call_gemini_retry", return_value=(plan_text, "gemini-flash-latest")), \
+     mock.patch.object(g, "create_pr_from_plan", return_value={"html_url": "https://example/pull/3", "head": {"ref": "gemini/dup"}}):
+    task.run_gemini_pr("key", "m", "tok", YA, 4, "문서", "오타를 고쳐 주세요", False, "[규칙]", "")
+assert any("https://example/pull/3" in body for body in posted)
+
 print("gemini_pr_apply.test.py OK")

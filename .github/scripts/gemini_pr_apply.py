@@ -8,12 +8,14 @@
 - 커밋 작성자를 소유자 이름이 아닌 봇으로(누가 썼는지 섞이지 않게)
 - PR만 만든다. Merge·강제 푸시는 하지 않는다.
 """
+import difflib
 import json
 import os
 import posixpath
 import re
 import subprocess
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 MAX_FILES = 10
 MAX_FILE_BYTES = 100_000
@@ -39,6 +41,99 @@ SECRET_RE = re.compile(
     r"(sk_live_[A-Za-z0-9]{8,}|AIza[0-9A-Za-z_\-]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
     r"|xox[abp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
 )
+# .github/ 수정 요청에는 docs/ai-log PR을 만들지 않고 이 문장만 남긴다.
+GITHUB_LOCAL_PR_COMMENT = "`.github/` 수정은 로컬 직접 PR 필요"
+_TITLE_TAG_RE = re.compile(r"\[[^\[\]]*\]")
+_GITHUB_EDIT_RE = re.compile(r"\.github(?:/|\\|(?![\w.]))")
+
+
+def normalize_title(title: str) -> str:
+    """소문자로 바꾸고 [태그]·문장부호·공백을 뺀 비교용 제목."""
+    s = str(title or "").lower()
+    prev = None
+    while prev != s:
+        prev = s
+        s = _TITLE_TAG_RE.sub("", s)
+    return "".join(ch for ch in s if ch.isalnum())
+
+
+def titles_similar(a: str, b: str) -> bool:
+    na, nb = normalize_title(a), normalize_title(b)
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.85
+
+
+def _parsed_time(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def find_duplicate_pr(pulls, branch: str, title: str, now=None):
+    """같은 head 브랜치의 열린 PR, 또는 제목이 거의 같은 열린 PR·24시간 안 머지된 PR."""
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    cutoff = now - timedelta(hours=24)
+    branch_hit = None
+    title_hit = None
+    for pr in pulls or []:
+        if not isinstance(pr, dict) or not pr.get("number"):
+            continue
+        state = pr.get("state")
+        head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+        if branch_hit is None and state == "open" and branch and head.get("ref") == branch:
+            branch_hit = pr
+        merged_at = _parsed_time(pr.get("merged_at"))
+        in_window = state == "open" or (merged_at is not None and merged_at >= cutoff)
+        if title_hit is None and in_window and titles_similar(str(pr.get("title") or ""), title):
+            title_hit = pr
+    return branch_hit or title_hit
+
+
+def duplicate_comment(number) -> str:
+    return f"같은 작업의 PR #{number} 이 있어 새로 만들지 않았습니다."
+
+
+def request_needs_github_edit(*parts: str) -> bool:
+    return _GITHUB_EDIT_RE.search("\n".join(p or "" for p in parts)) is not None
+
+
+def plan_paths(plan) -> list:
+    files = plan.get("files") if isinstance(plan, dict) else None
+    if not isinstance(files, list):
+        return []
+    out = []
+    for entry in files:
+        if not isinstance(entry, dict):
+            continue
+        p = str(entry.get("path") or "").strip().replace("\\", "/")
+        while p.startswith("./"):
+            p = p[2:]
+        if p:
+            out.append(p)
+    return out
+
+
+def plan_blocked_as_github_edit(plan, *request_texts: str) -> bool:
+    """.github/ 파일을 넣거나, .github/ 요청에 대한 docs/ai-log 우회 PR이면 만들지 않는다."""
+    paths = plan_paths(plan)
+    if any(p == ".github" or p.startswith(".github/") for p in paths):
+        return True
+    if request_needs_github_edit(*request_texts) and paths and all(
+        p == "docs/ai-log" or p.startswith("docs/ai-log/") for p in paths
+    ):
+        return True
+    return False
 
 
 def normalize_path(raw: str) -> str:

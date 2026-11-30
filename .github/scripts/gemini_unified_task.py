@@ -245,7 +245,8 @@ PR_PROMPT = (
     '"files":[{"path":"<저장소 기준 경로>","content":"<파일 전체 내용>"}]}\n'
     "규칙: 파일은 최대 10개, 각 파일은 '전체 내용'(일부 아님). 아래 [현재 파일]에 있는 파일을 고칠 때는 그 내용을 바탕으로 바꿀 부분만 바꾸세요. "
     ".github/·wrangler 설정·비밀값·키 파일은 건드리지 마세요(자동으로 거절됨). tis의 주문 경로·위험 한도는 금지. "
-    "파일 경로·시험 결과를 지어내지 마세요. 요청이 불분명하면 docs/ai-log/ 아래에 질문을 적은 md 파일 하나만 만드세요.\n\n"
+    "요청이 .github/ 수정이면 파일을 만들지 마세요(docs/ai-log 포함). "
+    "그 밖의 불분명한 요청이면 docs/ai-log/ 아래에 질문을 적은 md 파일 하나만 만드세요.\n\n"
 )
 PATH_IN_TEXT_RE = r"(?<![\w/.-])((?:[\w.-]+/)*[\w.-]+\.(?:md|mjs|js|ts|json|jsonl|py|html|css|yml|yaml|txt))(?![\w])"
 
@@ -265,6 +266,34 @@ def build_pr_prompt(issue_number: int, issue_title: str, issue_body: str, guides
         + ("\n[현재 파일]\n" + "\n\n".join(files_block) if files_block else "\n[현재 파일]\n(본문에서 찾은 기존 파일 없음)")
     )
     return PR_PROMPT + ctx[:60000]
+
+
+def github_list(token: str, url: str) -> list:
+    items = []
+    for page in range(1, 6):
+        join = "&" if "?" in url else "?"
+        batch = github_get_json(token, f"{url}{join}per_page=100&page={page}")
+        if not isinstance(batch, list) or not batch:
+            break
+        items.extend(batch)
+        if len(batch) < 100:
+            break
+    return items
+
+
+def list_issue_comments(token: str, repo_full_name: str, issue_number: int) -> list:
+    return github_list(token, f"https://api.github.com/repos/{repo_full_name}/issues/{issue_number}/comments")
+
+
+def list_recent_pulls(token: str, repo_full_name: str) -> list:
+    base = f"https://api.github.com/repos/{repo_full_name}/pulls"
+    open_prs = github_list(token, f"{base}?state=open")
+    closed = github_list(token, f"{base}?state=closed&sort=updated&direction=desc")
+    return open_prs + closed
+
+
+def comment_contains(comments, text: str) -> bool:
+    return any(text in (c.get("body") or "") for c in comments if isinstance(c, dict))
 
 
 def post_github_comment(token: str, repo_full_name: str, issue_number: int, body: str) -> None:
@@ -322,6 +351,10 @@ def main() -> None:
     issue_body = issue.get("body", "") or ""
     is_pr = "pull_request" in issue
 
+    if command == "/gemini-pr":
+        run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_title, issue_body, is_pr, "", extra)
+        return
+
     if not api_key:
         post_github_comment(
             gh_token,
@@ -339,10 +372,6 @@ def main() -> None:
     ]
     guides_block = "\n\n".join(f"[{name}]\n{text}" for name, text in guides if text)
 
-    if command == "/gemini-pr":
-        run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_title, issue_body, is_pr, guides_block, extra)
-        return
-
     diff_text = get_git_diff_safe(gh_token, repo_full_name, issue_number, is_pr, exclude_prefixes, limit=9000)
     prompt = build_prompt(command, issue_number, issue_title, issue_body, is_pr, guides_block, diff_text)
 
@@ -356,24 +385,70 @@ def main() -> None:
 
 
 def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_title, issue_body, is_pr, guides_block, extra) -> None:
-    """/gemini-pr: 이슈 요청 → Gemini 계획(JSON) → 검사 → gemini/* 브랜치·PR. Merge는 하지 않는다."""
+    """/gemini-pr: 이슈 요청 → Gemini 계획(JSON) → 검사 → gemini/* 브랜치·PR. Merge는 하지 않는다.
+
+    PR을 만들기 전에 같은 브랜치·비슷한 제목이면 만들지 않고, .github/ 수정 요청이면
+    docs/ai-log PR도 만들지 않는다. 둘 다 댓글 한 번 남기고 끝낸다(종료 코드 0).
+    """
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from gemini_pr_apply import create_pr_from_plan, parse_plan_text
+    from gemini_pr_apply import (
+        GITHUB_LOCAL_PR_COMMENT,
+        create_pr_from_plan,
+        duplicate_comment,
+        find_duplicate_pr,
+        parse_plan_text,
+        plan_blocked_as_github_edit,
+        request_needs_github_edit,
+        validate_pr_plan,
+    )
 
     if is_pr:
         post_github_comment(gh_token, repo_full_name, issue_number,
                             "`/gemini-pr` 은 이슈 댓글에서만 씁니다(PR 위에 또 PR을 만들지 않음). 이슈를 만들고 그 이슈에 댓글로 달아 주세요.")
         return
     try:
+        comments = list_issue_comments(gh_token, repo_full_name, issue_number)
+    except Exception:
+        comments = []
+    if request_needs_github_edit(issue_title, issue_body, extra):
+        if not comment_contains(comments, GITHUB_LOCAL_PR_COMMENT):
+            post_github_comment(gh_token, repo_full_name, issue_number, GITHUB_LOCAL_PR_COMMENT)
+        return
+    if not api_key:
+        post_github_comment(
+            gh_token, repo_full_name, issue_number,
+            "`/gemini-pr` 실행 실패: `GEMINI_API_KEY` 비밀값이 설정되지 않았습니다.",
+        )
+        return
+    if not guides_block:
+        guides = [
+            ("AGENTS.md", read_file_safe("AGENTS.md", limit=3000)),
+            ("GEMINI.md", read_file_safe("GEMINI.md", limit=2500)),
+            ("LEARNED_RULES.md", read_file_safe("LEARNED_RULES.md", limit=3500) or read_file_safe("docs/LEARNED_RULES.md", limit=3500)),
+            ("docs/learning/rules.jsonl (최근)", read_rules_tail()),
+        ]
+        guides_block = "\n\n".join(f"[{name}]\n{text}" for name, text in guides if text)
+    try:
         prompt = build_pr_prompt(issue_number, issue_title, issue_body, guides_block, extra)
         text, used = call_gemini_retry(api_key, model, prompt, json_mode=True)
         try:
-            parse_plan_text(text)
+            plan = parse_plan_text(text)
         except ValueError:  # 형식이 틀리면 한 번 더 받는다
             text, used = call_gemini_retry(api_key, model, prompt, json_mode=True)
-        pr = create_pr_from_plan(parse_plan_text(text), repo_full_name, gh_token)
-        files = ", ".join(f.get("path", "") for f in (parse_plan_text(text).get("files") or [])[:10])
+            plan = parse_plan_text(text)
+        if plan_blocked_as_github_edit(plan, issue_title, issue_body, extra):
+            if not comment_contains(comments, GITHUB_LOCAL_PR_COMMENT):
+                post_github_comment(gh_token, repo_full_name, issue_number, GITHUB_LOCAL_PR_COMMENT)
+            return
+        checked = validate_pr_plan(plan, repo_full_name=repo_full_name)
+        dup = find_duplicate_pr(list_recent_pulls(gh_token, repo_full_name), checked["branch"], checked["title"])
+        if dup is not None:
+            if not comment_contains(comments, "같은 작업의 PR #"):
+                post_github_comment(gh_token, repo_full_name, issue_number, duplicate_comment(dup.get("number")))
+            return
+        pr = create_pr_from_plan(plan, repo_full_name, gh_token)
+        files = ", ".join(f.get("path", "") for f in (plan.get("files") or [])[:10])
         reply = (
             f"### `/gemini-pr` PR을 만들었습니다\n\n- PR: {pr.get('html_url')}\n- 브랜치: `{pr.get('head', {}).get('ref', '')}`\n- 파일: {files}\n"
             f"- 모델: {used}\n\nMerge 전에 Claude 검증(바뀐 파일 전부 읽기·시험)이 필요합니다. 이 PR은 GITHUB_TOKEN으로 만들어져 PR 자동 검사가 돌지 않을 수 있습니다."
