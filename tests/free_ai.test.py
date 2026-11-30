@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 os.environ.update({"GROQ_API_KEY": "g", "CLOUDFLARE_ACCOUNT_ID": "a", "CLOUDFLARE_AI_TOKEN": "t"})
 import importlib, free_ai as f
 importlib.reload(f)
+f.discover_gemini = lambda key, skip, limit=2: []  # 네트워크 없이
 calls = []
 def gem_fail(code):
     def fn(prompt, model):
@@ -32,4 +33,8 @@ assert text is None and used is None and any("GEMINI_API_KEY 없음" in e for e 
 # 5) 입력 자르기·키는 오류 글에 안 남김
 assert f._cut("a" * 30, 10).startswith("a" * 10) and "잘림" in f._cut("a" * 30, 10)
 assert f.has_fallback()
+# 6) 비밀값 없음 글에 빠진 이름
+f.CF_TOKEN = ""
+_, _, errs = f.review_chain("p", gem_fail(503), "", "gemini-flash-latest")
+assert any("CLOUDFLARE_AI_TOKEN" in e and "CLOUDFLARE_ACCOUNT_ID" not in e for e in errs), errs
 print("free_ai: OK")

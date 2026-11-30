@@ -22,12 +22,29 @@ CF_MAX = 20_000     # 문맥 길이 안
 CUT_NOTE = "\n\n[무료 대체 모델 입력 한도 때문에 여기서 잘림. 잘린 부분은 '확인 필요'로 적을 것]"
 
 
+def discover_gemini(key, skip, limit=2):
+    """설정한 모델이 없거나(404 '새 사용자에게 제공 안 함') 한도일 때 쓸 수 있는 다른 flash 모델을 목록 API로 찾는다(이름을 추측하지 않음)."""
+    try:
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", headers={"x-goog-api-key": key, "User-Agent": "younghak-ai-review/1.0"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            models = json.loads(r.read()).get("models", [])
+    except Exception:
+        return []
+    import re
+    pat = re.compile(r"^gemini-(\d+(?:\.\d+)?)-flash(-lite)?$")
+    names = [m["name"].split("/", 1)[-1] for m in models if "generateContent" in m.get("supportedGenerationMethods", [])]
+    cands = [n for n in names if pat.match(n) and n not in skip]
+    cands.sort(key=lambda n: (float(pat.match(n).group(1)), pat.match(n).group(2) is None), reverse=True)
+    return cands[:limit]
+
+
 def has_fallback():
     return bool(GROQ_KEY or (CF_ACCOUNT and CF_TOKEN))
 
 
 def _post(url, headers, payload, timeout=180):
-    req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST", headers={"Content-Type": "application/json", **headers})
+    # User-Agent 필수: 없으면 Groq(Cloudflare 앞단)가 403 error code 1010 으로 막는다(2026-11-30 첫 실행)
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST", headers={"Content-Type": "application/json", "User-Agent": "younghak-ai-review/1.0 (+github-actions)", **headers})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
@@ -67,7 +84,9 @@ def review_chain(prompt, gemini_fn, gemini_key, primary, redact=lambda s: s):
     errors = []
     if gemini_key:
         seen = []
-        for model in [primary] + GEMINI_FALLBACKS:
+        chain = [primary] + GEMINI_FALLBACKS
+        chain += discover_gemini(gemini_key, chain)
+        for model in chain:
             if model in seen:
                 continue
             seen.append(model)
@@ -83,7 +102,8 @@ def review_chain(prompt, gemini_fn, gemini_key, primary, redact=lambda s: s):
         errors.append("Google AI Studio: GEMINI_API_KEY 없음")
     for name, ok, fn, model in (("Groq", bool(GROQ_KEY), groq, GROQ_MODEL), ("Cloudflare Workers AI", bool(CF_ACCOUNT and CF_TOKEN), cf_ai, CF_MODEL)):
         if not ok:
-            errors.append(f"{name}: 비밀값 없음")
+            miss = ["GROQ_API_KEY"] if name == "Groq" else [n for n, v in (("CLOUDFLARE_ACCOUNT_ID", CF_ACCOUNT), ("CLOUDFLARE_AI_TOKEN", CF_TOKEN)) if not v]
+            errors.append(f"{name}: 비밀값 없음({', '.join(miss)}) — 저장소 Settings > Secrets and variables > Actions > Repository secrets 에 이 이름으로")
             continue
         try:
             return fn(prompt), f"{name} {model}", errors
