@@ -38,6 +38,11 @@ export type RiskDecision = {
 
 export function assessOrder(input: RiskInput): RiskDecision {
   const reasons: string[] = [];
+  // Fail-closed(2026-11-30 감사): 계산에 쓰는 숫자 중 하나라도 NaN·Infinity 면 비교가 모두 false 가 되어 한도를 지나칠 수 있다 → 막는다.
+  const numbers: Array<number | null> = [input.quantity, input.price, input.dailyBuy, input.ordersToday, input.portfolioValue, input.positionValue, input.realizedPnl,
+    input.limits.maxOrderKrw, input.limits.maxOrderUsd, input.limits.maxDailyBuyKrw, input.limits.maxDailyBuyUsd, input.limits.maxPositionPct,
+    input.limits.maxDailyLossKrw, input.limits.maxDailyLossUsd, input.limits.maxOrdersPerDay];
+  if (numbers.some((n) => n !== null && !Number.isFinite(n))) reasons.push("NON_FINITE_INPUT");
   const notional = input.price !== null && input.price > 0 && input.quantity > 0 ? input.price * input.quantity : null;
   if (notional === null) reasons.push("NOTIONAL_UNMEASURED");
   if (!input.limits.allowlist.includes(input.symbol)) reasons.push("ALLOWLIST");

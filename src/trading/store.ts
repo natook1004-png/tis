@@ -57,8 +57,10 @@ export async function withLock<T>(env: RuntimeEnv, name: string, fn: () => Promi
 
 export async function readCounter(env: RuntimeEnv, key: string): Promise<number> {
   const raw = await env.TIS_CACHE.get(key);
-  const parsed = raw === null ? null : Number(raw);
-  return parsed !== null && Number.isFinite(parsed) ? parsed : 0;
+  if (raw === null) return 0; // 오늘 아직 기록 없음
+  const parsed = Number(raw);
+  // 깨진 값은 0(=아무것도 안 산 것)으로 보지 않는다. NaN 을 돌려 assessOrder 가 NON_FINITE_INPUT 으로 막게 한다(fail-closed).
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
 export async function writeCounter(env: RuntimeEnv, key: string, value: number): Promise<void> {

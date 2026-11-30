@@ -54,6 +54,16 @@ describe("risk limits", () => {
     expect(assessOrder(base({ ordersToday: 2 })).reasons).toContain("MAX_ORDERS_PER_DAY");
     expect(assessOrder(base({ price: 100 })).allowed).toBe(true);
   });
+
+  it("fails closed on NaN/Infinity inputs (2026-11-30 audit)", () => {
+    for (const bad of [{ dailyBuy: Number.NaN }, { ordersToday: Number.NaN }, { realizedPnl: Number.NaN }, { positionValue: Number.NaN }, { portfolioValue: Number.POSITIVE_INFINITY }, { price: Number.POSITIVE_INFINITY }, { quantity: Number.NaN }]) {
+      const d = assessOrder(base({ price: 100, ...bad }));
+      expect(d.allowed).toBe(false);
+      expect(d.reasons).toContain("NON_FINITE_INPUT");
+    }
+    const lim = { ...base().limits, maxOrdersPerDay: Number.NaN };
+    expect(assessOrder(base({ price: 100, limits: lim })).reasons).toContain("NON_FINITE_INPUT");
+  });
 });
 
 describe("trading gates", () => {
@@ -131,6 +141,26 @@ describe("trading gates", () => {
     expect(sessionStatus("KR", new Date("2026-11-12T01:00:00Z")).open).toBe(true);
     expect(sessionStatus("KR", new Date("2026-11-14T01:00:00Z")).reason).toBe("WEEKEND");
   });
+});
+
+describe("order body (2026-11-30 audit)", () => {
+  for (const [name, extra] of [["SELL 대문자", { side: "SELL" }], ["side 없음", { side: undefined }], ["모르는 orderType", { side: "buy", orderType: "stop" }], ["가격 0", { side: "buy", price: 0 }], ["가격 문자", { side: "buy", price: "100" }]] as const) {
+    it("rejects " + name + " before any broker call", async () => {
+      const env = testEnv({ TRADING_MODE: "paper", TICKER_ALLOWLIST: "NVDA" });
+      const broker = countingBroker();
+      const response = await handleRequest(
+        new Request("https://tis.example/api/trade/orders", {
+          method: "POST",
+          headers: { authorization: "Bearer trade-key-test" },
+          body: JSON.stringify({ symbol: "NVDA", quantity: 1, price: 100, idempotencyKey: "audit-" + name, ...extra }),
+        }),
+        asWorkerEnv(env),
+        { now: openNow, broker },
+      );
+      expect(response.status).toBe(400);
+      expect(broker.orders.length).toBe(0);
+    });
+  }
 });
 
 describe("read key", () => {
