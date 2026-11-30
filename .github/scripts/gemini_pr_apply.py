@@ -98,7 +98,8 @@ def parse_plan_text(text: str) -> dict:
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text or "", re.S)
     raw = m.group(1) if m else (text or "")[(text or "").find("{"): (text or "").rfind("}") + 1]
     try:
-        return json.loads(raw)
+        # strict=False: 파일 내용에 줄바꿈·탭이 이스케이프 없이 들어와도 받는다(2026-11-30 dogubox#205 'Invalid control character' 중단)
+        return json.loads(raw, strict=False)
     except Exception as exc:
         raise ValueError(f"plan is not valid JSON: {exc}") from exc
 
