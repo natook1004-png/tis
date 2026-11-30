@@ -120,8 +120,8 @@ def review_chain(prompt, gemini_fn, gemini_key, primary, redact=lambda s: s):
                 msg = redact(f"`{model}`: {str(e)[:300]}")
                 errors.append(msg)
                 print(f"gemini {model} failed: {msg}", flush=True)
-                if "HTTP 401" in str(e) or "HTTP 403" in str(e):
-                    break  # 키 거부면 다른 Gemini 모델도 같다 → 다음 단계로
+                if "HTTP 401" in str(e) or "HTTP 403" in str(e) or "429" in str(e):
+                    break  # 키 거부·무료 한도면 다른 Gemini 모델도 같은 계정 한도 → 오래 기다리지 말고 Groq 로
     else:
         errors.append("Google AI Studio: GEMINI_API_KEY 없음")
     for name, ok, fn in (("Groq", bool(GROQ_KEY), groq), ("Cloudflare Workers AI", bool(CF_ACCOUNT and CF_TOKEN), cf_ai)):

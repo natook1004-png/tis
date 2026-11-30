@@ -51,4 +51,10 @@ f2._post = fake_post
 f2.groq_models = lambda: ["llama-4-scout-x", "qwen-y"]
 text, used, _ = f2.review_chain("p", gem_fail(503), "", "gemini-flash-latest")
 assert posted == ["llama-3.3-70b-versatile", "llama-4-scout-x"] and used == "Groq llama-4-scout-x" and text == "ok llama-4-scout-x", (posted, used)
+# 8) Gemini 429 면 다른 Gemini 모델을 돌지 않고 바로 다음 단계
+import free_ai as f3
+importlib.reload(f3); f3.discover_gemini = lambda key, skip, limit=2: []
+calls.clear(); f3.groq = lambda p: "groq"
+_, used, _ = f3.review_chain("p", gem_fail(429), "k", "gemini-flash-latest")
+assert calls == ["gemini-flash-latest"] and used.startswith("Groq"), calls
 print("free_ai: OK")
