@@ -344,10 +344,14 @@ async function readSummary(env: RuntimeEnv, url: URL, execution: ReturnType<type
 
 function orderFromBody(body: Record<string, unknown>): OrderRequest {
   const symbol = String(body.symbol ?? "").toUpperCase();
-  const side = body.side === "sell" ? "sell" : "buy";
+  // side·orderType 은 정확한 값만 받는다(예: "SELL"·"Sell" 이 매수로 바뀌던 문제, 2026-11-30 감사)
+  if (body.side !== "buy" && body.side !== "sell") throw new HttpError(400, "BAD_ORDER");
+  if (body.orderType !== undefined && body.orderType !== "market" && body.orderType !== "limit") throw new HttpError(400, "BAD_ORDER");
+  const side = body.side;
   const orderType: OrderType = body.orderType === "market" ? "market" : "limit";
   const quantity = typeof body.quantity === "number" ? body.quantity : Number.NaN;
   if (!symbol || !Number.isFinite(quantity) || quantity <= 0) throw new HttpError(400, "BAD_ORDER");
+  if (body.price !== undefined && body.price !== null && (typeof body.price !== "number" || !Number.isFinite(body.price) || body.price <= 0)) throw new HttpError(400, "BAD_ORDER");
   const sideChecked: OrderSide = side;
   return {
     symbol,
