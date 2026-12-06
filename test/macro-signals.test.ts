@@ -139,7 +139,10 @@ describe("why cards and hit rate", () => {
       dataAsOf: "2026-11-12",
     });
     await recordSignals(env, [card]);
-    const denied = await handleRequest(new Request("https://tis.example/api/signals/recent"), asWorkerEnv(env));
+    // 키 없이 보기는 허용(2026-12-06), 틀린 키는 거절
+    const anon = await handleRequest(new Request("https://tis.example/api/signals/recent"), asWorkerEnv(env));
+    expect(anon.status).toBe(200);
+    const denied = await handleRequest(new Request("https://tis.example/api/signals/recent", { headers: { authorization: "Bearer wrong" } }), asWorkerEnv(env));
     expect(denied.status).toBe(401);
     const recent = await handleRequest(new Request("https://tis.example/api/signals/recent", { headers: { authorization: "Bearer read-key-test" } }), asWorkerEnv(env));
     const body = (await recent.json()) as { signals: { summaryKo: string; type: string }[]; orderPlaced: boolean };

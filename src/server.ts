@@ -35,6 +35,23 @@ import { lensPageResponse } from "./lens/page.js";
 
 const SCAN_CAP = 20;
 
+/** 키 없이 보는 GET 경로. 모두 읽기 전용이며 주문·저장을 하지 않는다. */
+export const PUBLIC_READ_PATHS = new Set([
+  "/api/macro",
+  "/api/signals/stats",
+  "/api/signals/recent",
+  "/api/journal",
+  "/api/journal/stats",
+  "/api/paper/trades",
+  "/api/paper/daily",
+  "/api/lens/signals",
+]);
+
+/** 공개 보기에서는 실거래(live) 줄을 뺀다. */
+function publicRows<T extends { mode?: string }>(rows: T[], publicView: boolean): T[] {
+  return publicView ? rows.filter((row) => row.mode !== "live") : rows;
+}
+
 export async function handleRequest(request: Request, rawEnv: Env, deps: { broker?: Broker; now?: Date; runAnalysis?: AnalysisJob } = {}): Promise<Response> {
   const env = runtimeEnv(rawEnv);
   const url = new URL(request.url);
@@ -68,7 +85,10 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     }
     if (request.method === "GET" && path === "/api/lens/compare/latest") return json(withExecution(await latestCompares(env.TIS_CACHE), execution));
     if (request.method === "GET" && path === "/api/lens/backtest") return json(withExecution(await lensBacktest(env.TIS_CACHE, url), execution));
-    if (path.startsWith("/api/")) await authorize(request, rawEnv, "read");
+    // 보기 전용 기록(매크로·신호·매매일지·모의투자·렌즈 모의 판단)은 키 없이 본다(사장님 결정 2026-12-06, 렌즈 비교와 같은 처리).
+    // 키 없이 볼 때 매매일지는 모의·과거검증 기록만 보여 주고 실거래 줄은 뺀다. 키를 보내면 예전처럼 검사한다.
+    const publicView = request.method === "GET" && PUBLIC_READ_PATHS.has(path) && !presentedKey(request);
+    if (path.startsWith("/api/") && !publicView) await authorize(request, rawEnv, "read");
     if (request.method === "GET" && path === "/api/lens/signals") {
       const limit = Number(url.searchParams.get("limit") ?? "50");
       const signals = await listLensSignals(env.TIS_CACHE, Number.isFinite(limit) ? limit : 50);
@@ -136,7 +156,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       return json(withExecution({ signals, orderPlaced: false }, execution));
     }
     if (request.method === "GET" && path === "/api/journal/stats") {
-      const rows = journalView(await listJournal(env, 500), parseMarks(url.searchParams.get("marks")));
+      const rows = publicRows(journalView(await listJournal(env, 500), parseMarks(url.searchParams.get("marks"))), publicView);
       return json(withExecution(journalStats(rows), execution));
     }
     if (request.method === "GET" && path === "/api/paper/daily") {
@@ -153,7 +173,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     }
     if (request.method === "GET" && path === "/api/journal") {
       const limit = Number(url.searchParams.get("limit") ?? "50");
-      const rows = journalView(await listJournal(env, Number.isFinite(limit) ? Math.min(limit, 200) : 50), parseMarks(url.searchParams.get("marks")));
+      const rows = publicRows(journalView(await listJournal(env, Number.isFinite(limit) ? Math.min(limit, 200) : 50), parseMarks(url.searchParams.get("marks"))), publicView);
       return json(withExecution({ trades: rows, orderPlaced: false }, execution));
     }
     const noteMatch = path.match(/^\/api\/journal\/([^/]+)\/note$/);

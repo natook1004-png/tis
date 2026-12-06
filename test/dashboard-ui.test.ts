@@ -196,7 +196,7 @@ describe("dashboard read key", () => {
     expect(DASHBOARD_HTML).not.toContain("TIS_TRADE_KEY");
     expect(DASHBOARD_HTML).toContain("r.status===401");
     const migrateAt = DASHBOARD_HTML.indexOf("migrateReadKey();");
-    const loadAt = DASHBOARD_HTML.indexOf("else if(key())loadLive();");
+    const loadAt = DASHBOARD_HTML.indexOf("else loadLive();");
     expect(migrateAt).toBeGreaterThan(0);
     expect(loadAt).toBeGreaterThan(migrateAt);
   });
