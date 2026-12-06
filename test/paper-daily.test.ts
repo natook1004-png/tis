@@ -21,7 +21,7 @@ describe("scheduled job dispatch", () => {
   it("adds the paper daily record once a day at 09:00 KST, weekends included", () => {
     expect(scheduledJobs("*/15 * * * *", at("2026-11-26T00:00:00Z"))).toEqual(["trade", "paper-daily"]);
     expect(scheduledJobs("*/15 * * * *", at("2026-11-29T00:00:00Z"))).toEqual(["trade", "paper-daily"]);
-    expect(scheduledJobs("*/15 * * * *", at("2026-11-26T00:15:00Z"))).toEqual(["trade"]);
+    expect(scheduledJobs("*/15 * * * *", at("2026-11-26T00:15:00Z"))).toEqual(["trade", "lens"]); // 00:15 UTC = 4시간봉 마감 뒤 AI 렌즈 기록 칸(2026-12-06)
   });
   it("still runs analysis alone if the old analysis cron comes back", () => {
     expect(scheduledJobs(ANALYSIS_CRON, at("2026-11-24T22:30:00Z"))).toEqual(["analysis"]);

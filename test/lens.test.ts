@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import type { Bar } from "../src/analysis/bars.js";
+import { backtestLens } from "../src/analysis/lens/backtest.js";
+import { decideLens } from "../src/analysis/lens/decide.js";
+import { computeLens } from "../src/analysis/lens/engine.js";
+import { ema, percentRank, pivots, rma, rsi, sma } from "../src/analysis/lens/series.js";
+import { closedOnly, loadCryptoBars } from "../src/market/crypto-bars.js";
+import { scheduledJobs } from "../src/jobs/schedule.js";
+import { lensScan, listLensSignals, recordLensSignals } from "../src/lens/route.js";
+
+const H4 = 14_400_000;
+
+/** 결정적인 가짜 4시간봉: 하락 → 상승 → 하락 구간을 번갈아 만든다 */
+function makeBars(n: number, seed = 7, start = Date.UTC(2025, 0, 1)): Bar[] {
+  let s = seed;
+  const rand = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const bars: Bar[] = [];
+  let price = 50000;
+  for (let i = 0; i < n; i++) {
+    const phase = Math.floor(i / 300) % 3; // 0 하락, 1 상승, 2 하락
+    const drift = phase === 1 ? 0.004 : -0.003;
+    const open = price;
+    const close = open * (1 + drift + (rand() - 0.5) * 0.02);
+    const high = Math.max(open, close) * (1 + rand() * 0.01);
+    const low = Math.min(open, close) * (1 - rand() * 0.01);
+    bars.push({ date: new Date(start + i * H4).toISOString(), open, high, low, close, volume: 100 + rand() * 200 + (i % 17 === 0 ? 400 : 0) });
+    price = close;
+  }
+  return bars;
+}
+
+class MemKv {
+  map = new Map<string, string>();
+  async get(k: string) { return this.map.get(k) ?? null; }
+  async put(k: string, v: string) { this.map.set(k, v); }
+}
+
+describe("lens series (Pine 방식)", () => {
+  it("sma·ema·rma는 첫 값을 단순평균으로 시작하고 앞칸은 null", () => {
+    expect(sma([1, 2, 3, 4], 2)).toEqual([null, 1.5, 2.5, 3.5]);
+    const e = ema([1, 2, 3, 4], 2);
+    expect(e[0]).toBeNull();
+    expect(e[1]).toBe(1.5);
+    expect(e[2]).toBeCloseTo((2 / 3) * 3 + (1 / 3) * 1.5);
+    expect(rma([2, 2, 2, 5], 3)[3]).toBeCloseTo((1 / 3) * 5 + (2 / 3) * 2);
+  });
+  it("계속 오르면 RSI 100, percentrank는 앞 n개 중 이하 비율", () => {
+    const up = Array.from({ length: 30 }, (_, i) => 100 + i);
+    expect(rsi(up, 14)[29]).toBe(100);
+    expect(percentRank([1, 2, 3, 4, 5], 4)[4]).toBe(100);
+    expect(percentRank([5, 4, 3, 2, 1], 4)[4]).toBe(0);
+  });
+  it("피벗은 오른쪽 n봉 뒤 칸에 확정된다", () => {
+    const p = pivots([1, 2, 5, 2, 1, 0, 0], 2, "high");
+    expect(p[4]).toBe(5);
+    expect(p.filter((v) => v !== null)).toHaveLength(1);
+  });
+});
+
+describe("lens engine", () => {
+  const bars = makeBars(1200);
+  const lens = computeLens(bars);
+  it("워밍업 뒤 점수는 0~100, 요인 합 = 점수", () => {
+    const ready = lens.filter((b) => b.ready);
+    expect(ready.length).toBeGreaterThan(800);
+    for (const b of ready) {
+      const f = b.longFactors!;
+      expect(f.trend + f.momentum + f.strength + f.volume + f.htf).toBe(b.longScore);
+      expect(b.longScore!).toBeGreaterThanOrEqual(0);
+      expect(b.shortScore!).toBeLessThanOrEqual(100);
+    }
+  });
+  it("상승 구간엔 TREND_UP, 하락 구간엔 TREND_DOWN이 나온다", () => {
+    expect(lens.slice(450, 600).some((b) => b.regime === "TREND_UP")).toBe(true);
+    expect(lens.slice(750, 900).some((b) => b.regime === "TREND_DOWN")).toBe(true);
+  });
+  it("셋업은 점수가 문턱을 '새로' 넘을 때만, 진입=종가·손절=1.5ATR·목표=1.5R/3R", () => {
+    const setups = lens.filter((b) => b.event === "LONG_SETUP" || b.event === "SHORT_SETUP");
+    expect(setups.length).toBeGreaterThan(0);
+    for (const b of setups) {
+      const i = lens.indexOf(b);
+      const score = b.event === "LONG_SETUP" ? b.longScore! : b.shortScore!;
+      const prev = b.event === "LONG_SETUP" ? lens[i - 1]!.longScore! : lens[i - 1]!.shortScore!;
+      expect(score).toBeGreaterThanOrEqual(70);
+      expect(prev).toBeLessThan(70);
+      const risk = Math.abs(b.trade.entry! - b.trade.stop!);
+      expect(b.trade.entry).toBe(b.close);
+      expect(risk).toBeCloseTo(1.5 * b.atr!);
+      expect(Math.abs(b.trade.target2! - b.trade.entry!)).toBeCloseTo(3 * risk);
+      expect(b.regime).not.toBe("HIGH_VOLATILITY");
+    }
+  });
+  it("미래 봉을 바꿔도 과거 봉 결과는 그대로(리페인팅 없음)", () => {
+    const cut = computeLens(bars.slice(0, 900));
+    expect(cut[899]).toEqual(lens[899]);
+  });
+});
+
+describe("lens decide", () => {
+  const lens = computeLens(makeBars(1200));
+  it("변동성 극단은 SKIP, 셋업 아닌 봉은 LONG/SHORT를 내지 않음", () => {
+    for (const b of lens.filter((x) => x.ready)) {
+      const d = decideLens(b);
+      if (b.regime === "HIGH_VOLATILITY") expect(d.decision).toBe("SKIP");
+      if (b.event !== "LONG_SETUP" && b.event !== "SHORT_SETUP") expect(["WAIT", "SKIP"]).toContain(d.decision);
+      expect(d.confidence).toBeLessThanOrEqual(100);
+    }
+  });
+  it("상위 시간대 반대 방향 셋업은 SKIP", () => {
+    const counter = lens.find((b) => (b.event === "LONG_SETUP" && b.htfBias === "DOWN") || (b.event === "SHORT_SETUP" && b.htfBias === "UP"));
+    if (counter) expect(decideLens(counter).decision).toBe("SKIP");
+  });
+});
+
+describe("lens backtest", () => {
+  it("결과는 R 단위, 수수료를 빼면 합계가 줄어든다", () => {
+    const bt = backtestLens(makeBars(2400));
+    const s = bt.results.indicator;
+    expect(bt.setups).toBeGreaterThan(0);
+    expect(bt.decisions.LONG + bt.decisions.SHORT + bt.decisions.WAIT + bt.decisions.SKIP).toBe(bt.setups);
+    for (const t of bt.recentTrades) if (t.grossR !== null) expect(t.netR!).toBeLessThan(t.grossR);
+    if (s.closed > 0) expect(s.totalNetR!).toBeLessThan(s.totalR!);
+    for (const t of bt.recentTrades) if (t.exit === "STOP") expect(t.grossR).toBe(-1);
+  });
+});
+
+describe("crypto bars", () => {
+  it("진행 중인 마지막 봉은 뺀다", () => {
+    const bars = makeBars(3, 1, 0);
+    expect(closedOnly(bars, "4h", 2 * H4 + 1)).toHaveLength(2);
+    expect(closedOnly(bars, "4h", 2 * H4 - 1)).toHaveLength(1);
+    expect(closedOnly(bars, "4h", 3 * H4)).toHaveLength(3);
+  });
+  it("Binance 실패 시 Bybit로 넘어가고, 둘 다 실패면 UNMEASURED", async () => {
+    const rows = makeBars(120, 3, Date.UTC(2026, 0, 1)).map((b) => [String(Date.parse(b.date)), String(b.open), String(b.high), String(b.low), String(b.close), String(b.volume)]);
+    const fake = (async (url: string) => {
+      if (url.includes("binance")) return new Response("blocked", { status: 451 });
+      return new Response(JSON.stringify({ result: { list: rows.slice().reverse() } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const r = await loadCryptoBars("BTCUSDT", "4h", 100, { fetchImpl: fake, now: Date.UTC(2027, 0, 1) });
+    expect(r.source).toBe("bybit");
+    expect(r.bars).toHaveLength(100);
+    expect(r.missing[0]).toContain("BINANCE_HTTP_451");
+    const dead = (async () => new Response("x", { status: 500 })) as unknown as typeof fetch;
+    const r2 = await loadCryptoBars("BTCUSDT", "4h", 100, { fetchImpl: dead });
+    expect(r2.quality).toBe("UNMEASURED");
+    expect(r2.bars).toEqual([]);
+    expect((await loadCryptoBars("삼성전자", "4h", 100, { fetchImpl: dead })).missing).toEqual(["SYMBOL_NOT_SUPPORTED"]);
+  });
+});
+
+describe("lens route & schedule", () => {
+  const binanceRows = (n: number) => makeBars(n, 11, Date.UTC(2026, 0, 1)).map((b) => [Date.parse(b.date), b.open, b.high, b.low, b.close, b.volume]);
+  const fakeFetch = (async (url: string) => {
+    const u = new URL(url);
+    const limit = Number(u.searchParams.get("limit"));
+    const endTime = Number(u.searchParams.get("endTime") ?? Infinity);
+    const all = binanceRows(1500).filter((r) => (r[0] as number) <= endTime);
+    return new Response(JSON.stringify(all.slice(-limit)), { status: 200 });
+  }) as unknown as typeof fetch;
+
+  it("스캔은 종목별 패킷과 판단을 내고 5분 캐시한다", async () => {
+    const kv = new MemKv();
+    const j = await lensScan(kv, new URL("https://x/api/lens?symbols=BTCUSDT"), { fetchImpl: fakeFetch, now: Date.UTC(2027, 0, 1) });
+    expect(j.orderPlaced).toBe(false);
+    const it0 = j.items[0] as { packet: { schema: string; decision: { decision: string } } };
+    expect(it0.packet.schema).toBe("ai-agent-lens/v1");
+    expect(["LONG", "SHORT", "WAIT", "SKIP"]).toContain(it0.packet.decision.decision);
+    expect([...kv.map.keys()].some((k) => k.startsWith("lens:scan:v1:BTCUSDT"))).toBe(true);
+  });
+  it("모의 기록은 같은 봉을 두 번 남기지 않는다", async () => {
+    const kv = new MemKv();
+    const a = await recordLensSignals(kv, { fetchImpl: fakeFetch, now: Date.UTC(2027, 0, 1) }, ["BTCUSDT"]);
+    const b = await recordLensSignals(kv, { fetchImpl: fakeFetch, now: Date.UTC(2027, 0, 1) }, ["BTCUSDT"]);
+    expect(b).toBe(0);
+    expect((await listLensSignals(kv)).length).toBe(a);
+  });
+  it("크론: 4시간봉이 닫힌 뒤 :15 칸에만 lens 작업", () => {
+    expect(scheduledJobs("*/15 * * * *", Date.UTC(2026, 11, 6, 4, 15))).toContain("lens");
+    expect(scheduledJobs("*/15 * * * *", Date.UTC(2026, 11, 6, 4, 0))).not.toContain("lens");
+    expect(scheduledJobs("*/15 * * * *", Date.UTC(2026, 11, 6, 5, 15))).not.toContain("lens");
+    expect(scheduledJobs("*/15 * * * *", Date.UTC(2026, 11, 6, 4, 15))).toContain("trade");
+  });
+});

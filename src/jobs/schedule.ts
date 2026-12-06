@@ -3,7 +3,7 @@
 // 11-22 커밋 c5f9480에서 크론이 15분 하나로 바뀌며 07:30 분석(30 22 * * 1-5)이 멈췄던 것을 여기서 되살린다.
 import { ANALYSIS_CRON } from "../macro/panel.js";
 
-export type ScheduledJob = "trade" | "analysis" | "paper-daily";
+export type ScheduledJob = "trade" | "analysis" | "paper-daily" | "lens";
 
 export function scheduledJobs(cron: string, scheduledTime: number): ScheduledJob[] {
   if (cron === ANALYSIS_CRON) return ["analysis"];
@@ -16,5 +16,7 @@ export function scheduledJobs(cron: string, scheduledTime: number): ScheduledJob
   if (h === 22 && m >= 30 && m < 45 && weekday >= 1 && weekday <= 5) jobs.push("analysis");
   // 모의투자 하루 기록: 매일 UTC 00:00 칸 = 한국 09:00 (코인은 주말에도 돈다)
   if (h === 0 && m < 15) jobs.push("paper-daily");
+  // AI 렌즈 모의 기록: 4시간봉이 닫히는 UTC 0·4·8·12·16·20시 칸(5분 뒤부터, 공개 시세가 확정봉을 내준 뒤)
+  if (h % 4 === 0 && m >= 5 && m < 20) jobs.push("lens");
   return jobs;
 }
