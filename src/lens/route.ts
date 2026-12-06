@@ -3,7 +3,8 @@
 import { backtestLens } from "../analysis/lens/backtest.js";
 import { decideLens, type LensSignal } from "../analysis/lens/decide.js";
 import { computeLens, DEFAULT_LENS_OPTIONS, LENS_SCHEMA, type LensBar } from "../analysis/lens/engine.js";
-import { loadCryptoBars, type CryptoInterval } from "../market/crypto-bars.js";
+import { aggregateBars, loadCryptoBars, type CryptoInterval, type ExtraSource } from "../market/crypto-bars.js";
+import { getYahooHourlyBars } from "../market/yahoo.js";
 
 export const LENS_DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
 export const LENS_SIGNALS_KEY = "lens:signals:v1";
@@ -12,7 +13,22 @@ const SCAN_TTL = 300; // 5분
 const BACKTEST_TTL = 3 * 3600;
 
 type Kv = { get(key: string): Promise<string | null>; put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void> };
-type Deps = { fetchImpl?: typeof fetch; now?: number };
+type Deps = { fetchImpl?: typeof fetch; now?: number; extra?: ExtraSource[] };
+
+/** 마지막 대체 출처: 야후 1시간봉을 4시간·일봉으로 묶는다(야후 일봉은 이미 Cloudflare에서 쓰고 있음) */
+function yahooExtra(kv: Kv, fetchImpl?: typeof fetch): ExtraSource {
+  return {
+    name: "yahoo-1h",
+    load: async (symbol, interval, count) => {
+      const hoursPer = interval === "1d" ? 24 : interval === "4h" ? 4 : 1;
+      const days = Math.ceil((count * hoursPer) / 24) + 3;
+      const r = await getYahooHourlyBars(kv as never, symbol, days, fetchImpl);
+      if (r.error && !r.bars.length) throw new Error(r.error);
+      return aggregateBars(r.bars, interval);
+    },
+  };
+}
+const withYahoo = (kv: Kv, deps: Deps): Deps => ({ ...deps, extra: deps.extra ?? [yahooExtra(kv, deps.fetchImpl)] });
 
 const intervalOf = (v: string | null): CryptoInterval => (v === "1h" || v === "1d" ? v : "4h");
 
@@ -48,7 +64,7 @@ export async function lensScan(kv: Kv, url: URL, deps: Deps = {}) {
     const cacheKey = `lens:scan:v1:${symbol}:${interval}`;
     const cached = await kv.get(cacheKey).catch(() => null);
     if (cached) { try { items.push(JSON.parse(cached)); continue; } catch { /* 다시 계산 */ } }
-    const loaded = await loadCryptoBars(symbol, interval, SCAN_BARS, deps);
+    const loaded = await loadCryptoBars(symbol, interval, SCAN_BARS, withYahoo(kv, deps));
     if (!loaded.bars.length) { items.push({ symbol, timeframe: interval, quality: "UNMEASURED", missing: loaded.missing, packet: null, recentSetups: [] }); continue; }
     const lens = computeLens(loaded.bars);
     const last = lens[lens.length - 1]!;
@@ -72,7 +88,7 @@ export async function lensBacktest(kv: Kv, url: URL, deps: Deps = {}) {
   const cacheKey = `lens:bt:v1:${symbol}:${interval}:${count}`;
   const cached = await kv.get(cacheKey).catch(() => null);
   if (cached) { try { return JSON.parse(cached); } catch { /* 다시 계산 */ } }
-  const loaded = await loadCryptoBars(symbol, interval, count, deps);
+  const loaded = await loadCryptoBars(symbol, interval, count, withYahoo(kv, deps));
   if (loaded.bars.length < 400) return { symbol, timeframe: interval, quality: "UNMEASURED", missing: loaded.missing.length ? loaded.missing : ["TOO_FEW_BARS"], backtest: null, orderPlaced: false };
   const result = { symbol, timeframe: interval, source: loaded.source, quality: loaded.quality, missing: loaded.missing, backtest: backtestLens(loaded.bars), orderPlaced: false };
   await kv.put(cacheKey, JSON.stringify(result), { expirationTtl: BACKTEST_TTL }).catch(() => undefined);
@@ -96,7 +112,7 @@ export async function recordLensSignals(kv: Kv, deps: Deps = {}, symbols = LENS_
   const seen = new Set(list.map((s) => `${s.symbol}|${s.timeframe}|${s.time}`));
   let added = 0;
   for (const symbol of symbols) {
-    const loaded = await loadCryptoBars(symbol, "4h", SCAN_BARS, deps);
+    const loaded = await loadCryptoBars(symbol, "4h", SCAN_BARS, withYahoo(kv, deps));
     if (!loaded.bars.length) continue;
     const lens = computeLens(loaded.bars);
     // 마지막 3봉 안의 셋업만(크론이 한 번 빠져도 따라잡음)

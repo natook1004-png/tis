@@ -168,6 +168,28 @@ export function createYahooSource(kv: CookieKv, fetchImpl: typeof fetch = fetch)
   };
 }
 
+/** 1시간봉(최대 약 2년) — AI 렌즈가 4시간봉·일봉으로 묶어 쓴다(2026-12-06). 실패하면 빈 배열과 사유. */
+export async function getYahooHourlyBars(kv: CookieKv, symbol: string, days: number, fetchImpl: typeof fetch = fetch): Promise<{ bars: Bar[]; error: string | null }> {
+  const ys = yahooSymbol(symbol);
+  if (!ys) return { bars: [], error: "YAHOO_SYMBOL" };
+  const store = new KvCookieStore(kv, "yahoo:cookies");
+  await store.load();
+  const client = new YahooFinance({ suppressNotices: ["yahooSurvey", "ripHistorical"], cookieJar: new ExtendedCookieJar(store), fetch: fetchImpl });
+  const span = Math.min(Math.max(days, 2), 720);
+  const period1 = new Date(Date.now() - span * 86_400_000);
+  try {
+    const chart = await client.chart(ys, { period1, interval: "60m", return: "array" });
+    const bars: Bar[] = [];
+    for (const q of chart.quotes) {
+      if (q.close === null || q.high === null || q.low === null || q.open === null) continue;
+      bars.push({ date: q.date.toISOString(), open: q.open, high: q.high, low: q.low, close: q.close, volume: q.volume ?? 0 });
+    }
+    return { bars, error: bars.length ? null : "NO_BARS" };
+  } catch (error) {
+    return { bars: [], error: (error instanceof Error ? error.message : "YAHOO_REQUEST_FAILED").slice(0, 120) };
+  }
+}
+
 function roundPrice(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
