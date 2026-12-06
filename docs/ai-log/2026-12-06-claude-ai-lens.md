@@ -33,3 +33,12 @@ owner: claude · 요청: 사장님 "구축 시작"(TradingView+Claude 트레이�
 - 배포 확인(#57, d3f4d30): `/api/lens` 응답에서 Binance·Bybit 모두 HTTP 403(Cloudflare에서 차단) → 세 종목 UNMEASURED
 - 대응: OKX(4Hutc) → Kraken(최근 720봉) → 야후 1시간봉을 UTC 4시간·일봉으로 묶기(야후 일봉은 TIS가 이미 Cloudflare에서 쓰는 출처) 순서로 대체 출처 추가, 출처마다 8초 제한
 - 시험 144개 통과, tsc 통과
+
+## 추가(같은 날) — AI 판단 단계·원본 모드·포지션 크기
+- 원본 AGENT_PROMPT(MIT) 그대로 무료 AI가 패킷을 읽고 LONG/SHORT/WAIT/SKIP 판단: Gemini 무료 키(GEMINI_API_KEY 있으면) → Cloudflare Workers AI(바인딩 AI, 무료 한도). 둘 다 실패하면 규칙 판단만
+- 패킷: 원본 PACKET_SCHEMA 형식(최근 5봉·캔들 해부·모양·전날 고저·구조·점수·추적)
+- `GET /api/lens/compare?symbol&mode=original|tis&from&to`(읽기 키): 같은 셋업에서 규칙 vs AI가 고른 거래를 같은 방식으로 모의 계산. AI 답은 KV에 60일 캐시, 한 번에 40번까지만 물음
+- 원본 모드: 상위 시간대 중립(원본 4h 차트 기본과 같음)
+- 판단에 포지션 크기(계좌 1,000달러·위험 1%) 추가
+- wrangler.jsonc에 Workers AI 바인딩 1줄 추가 → Owner gate 대상(사장님 owner-approved 라벨 필요)
+- 시험 152개 통과, tsc 통과

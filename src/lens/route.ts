@@ -1,5 +1,7 @@
 // AI 렌즈 읽기 API·기록 (2026-12-06, owner: claude). 공개 시세 분석이라 엘리엇과 같이 키 없이 본다(소유자 결정 2026-11-20 선례).
 // 주문하지 않는다. 기록은 모의(paper) 판단만 KV에 남긴다.
+import { chainJudges, geminiJudge, workersAiJudge, type AiDecision, type AiJudge } from "../analysis/lens/ai-judge.js";
+import { compareRuleVsAi } from "../analysis/lens/ai-backtest.js";
 import { backtestLens } from "../analysis/lens/backtest.js";
 import { decideLens, type LensSignal } from "../analysis/lens/decide.js";
 import { computeLens, DEFAULT_LENS_OPTIONS, LENS_SCHEMA, type LensBar } from "../analysis/lens/engine.js";
@@ -128,4 +130,33 @@ export async function recordLensSignals(kv: Kv, deps: Deps = {}, symbols = LENS_
   }
   if (added) await kv.put(LENS_SIGNALS_KEY, JSON.stringify(list.slice(-500)));
   return added;
+}
+
+// ---- 규칙 vs AI 판단 비교 (2026-12-06) ----
+
+export type LensAiEnv = { AI?: { run(model: string, input: unknown): Promise<unknown> }; GEMINI_API_KEY?: string };
+
+export function makeLensJudge(env: LensAiEnv, fetchImpl?: typeof fetch): AiJudge | null {
+  const judges: AiJudge[] = [];
+  if (env.GEMINI_API_KEY) judges.push(geminiJudge(env.GEMINI_API_KEY, fetchImpl));
+  if (env.AI) judges.push(workersAiJudge(env.AI));
+  return judges.length ? chainJudges(judges) : null;
+}
+
+/** mode=original: 원본 지표 설정(4시간 차트에 상위 시간대 중립) / mode=tis: 일봉 바이어스(기본) */
+export async function lensCompare(kv: Kv, env: LensAiEnv, url: URL, withAi: boolean, deps: Deps & { judge?: AiJudge | null } = {}) {
+  const interval = intervalOf(url.searchParams.get("tf"));
+  const symbol = parseSymbols(url.searchParams.get("symbol"))[0]!;
+  const mode = url.searchParams.get("mode") === "original" ? "original" : "tis";
+  const day = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const window = { from: day(url.searchParams.get("from")), to: day(url.searchParams.get("to")) };
+  const loaded = await loadCryptoBars(symbol, interval, 3000, withYahoo(kv, deps));
+  if (loaded.bars.length < 400) return { symbol, timeframe: interval, mode, quality: "UNMEASURED", missing: loaded.missing.length ? loaded.missing : ["TOO_FEW_BARS"], compare: null, orderPlaced: false };
+  const judge = withAi ? (deps.judge !== undefined ? deps.judge : makeLensJudge(env, deps.fetchImpl)) : null;
+  const cache = {
+    get: async (k: string) => { const v = await kv.get(k).catch(() => null); try { return v ? (JSON.parse(v) as AiDecision) : null; } catch { return null; } },
+    put: async (k: string, v: AiDecision) => { await kv.put(k, JSON.stringify(v), { expirationTtl: 60 * 60 * 24 * 60 }).catch(() => undefined); },
+  };
+  const compare = await compareRuleVsAi(symbol, interval, loaded.bars, judge, { options: mode === "original" ? { htf: "none" } : {}, window, cache, maxCalls: 40, cacheTag: mode });
+  return { symbol, timeframe: interval, mode, source: loaded.source, quality: loaded.quality, missing: loaded.missing, aiAvailable: Boolean(judge), compare, orderPlaced: false };
 }
