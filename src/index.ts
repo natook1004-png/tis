@@ -5,6 +5,7 @@ import { logError } from "./log.js";
 import { runtimeEnv } from "./env.js";
 import { loadDailyBars } from "./market/router.js";
 import { handleRequest, handleScheduled } from "./server.js";
+import { recordLensSignals } from "./lens/route.js";
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -20,6 +21,8 @@ export default {
           ? handleScheduled(env, now)
           : name === "analysis"
             ? runAnalysisCron(runtimeEnv(env))
+            : name === "lens"
+              ? recordLensSignals(env.TIS_CACHE)
             : (() => {
                 const rt = runtimeEnv(env);
                 return runPaperDailySnapshot(rt, now, async (symbol) => (await loadDailyBars(rt, symbol)).bars);

@@ -30,6 +30,8 @@ import { listJournal, journalView, parseMarks, recordJournalEntrySafely, updateJ
 import { journalStats } from "./journal/pnl.js";
 import { listSignals, recordSignals, signalStats } from "./signals/book.js";
 import { cardsFromEvaluation } from "./signals/why.js";
+import { lensBacktest, lensScan, listLensSignals } from "./lens/route.js";
+import { lensPageResponse } from "./lens/page.js";
 
 const SCAN_CAP = 20;
 
@@ -57,7 +59,16 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       }
       return json(withExecution(await elliottRoute(env, url, refresh), execution));
     }
+    // AI 렌즈: 공개 코인 시세 분석이라 엘리엇과 같이 키 없이 본다(2026-12-06). 모의 판단 기록 목록은 읽기 키.
+    if (request.method === "GET" && path === "/lens") return lensPageResponse();
+    if (request.method === "GET" && path === "/api/lens") return json(withExecution(await lensScan(env.TIS_CACHE, url), execution));
+    if (request.method === "GET" && path === "/api/lens/backtest") return json(withExecution(await lensBacktest(env.TIS_CACHE, url), execution));
     if (path.startsWith("/api/")) await authorize(request, rawEnv, "read");
+    if (request.method === "GET" && path === "/api/lens/signals") {
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const signals = await listLensSignals(env.TIS_CACHE, Number.isFinite(limit) ? limit : 50);
+      return json(withExecution({ signals, count: signals.length, mode: "paper", orderPlaced: false }, execution));
+    }
     if (request.method === "GET" && path === "/api/tis5/rules") {
       return json(withExecution({
         ...rulesDocument(),
