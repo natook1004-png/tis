@@ -326,3 +326,24 @@ describe("비교 자동 계산(크론)", () => {
     expect(scheduledJobs("*/15 * * * *", Date.UTC(2026, 11, 6, 13, 30))).not.toContain("lens-compare");
   });
 });
+
+describe("비교 키 없이 — 하루 AI 한도", () => {
+  it("한도를 넘으면 AI를 더 부르지 않는다", async () => {
+    const kv = new MemKv();
+    const feed = (async (url: string) => {
+      const u = new URL(url);
+      const limit = Number(u.searchParams.get("limit"));
+      const endTime = Number(u.searchParams.get("endTime") ?? Infinity);
+      const all = makeBars(3200, 17, Date.UTC(2025, 9, 1)).map((b) => [Date.parse(b.date), b.open, b.high, b.low, b.close, b.volume]).filter((r) => (r[0] as number) <= endTime);
+      return new Response(JSON.stringify(all.slice(-limit)), { status: 200 });
+    }) as unknown as typeof fetch;
+    let calls = 0;
+    const judge = async () => { calls += 1; return { decision: "WAIT", confidence: 10, reasons: [], concerns: [], model: "t" } as AiDecision; };
+    const now = Date.UTC(2027, 0, 1);
+    const a = await lensCompare(kv, {}, new URL("https://x/api/lens/compare?symbol=BTCUSDT"), true, { fetchImpl: feed, now, judge, aiBudgetPerDay: 3 });
+    expect(a.compare!.aiAsked).toBeLessThanOrEqual(3);
+    const b = await lensCompare(kv, {}, new URL("https://x/api/lens/compare?symbol=ETHUSDT"), true, { fetchImpl: feed, now, judge, aiBudgetPerDay: 3 });
+    expect(calls).toBeLessThanOrEqual(3);
+    expect(b.compare!.aiAsked).toBe(Math.max(0, 3 - a.compare!.aiAsked));
+  });
+});

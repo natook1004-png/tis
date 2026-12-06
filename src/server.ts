@@ -62,13 +62,13 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     // AI 렌즈: 공개 코인 시세 분석이라 엘리엇과 같이 키 없이 본다(2026-12-06). 모의 판단 기록 목록은 읽기 키.
     if (request.method === "GET" && path === "/lens") return lensPageResponse();
     if (request.method === "GET" && path === "/api/lens") return json(withExecution(await lensScan(env.TIS_CACHE, url), execution));
+    // 규칙 vs 무료 AI 판단 비교: 키 없이(사장님 결정 2026-12-06). AI 호출은 하루 공용 한도(KV)로 막는다.
+    if (request.method === "GET" && path === "/api/lens/compare") {
+      return json(withExecution(await lensCompare(env.TIS_CACHE, env, url, url.searchParams.get("ai") !== "0", { aiBudgetPerDay: 80 }), execution));
+    }
     if (request.method === "GET" && path === "/api/lens/compare/latest") return json(withExecution(await latestCompares(env.TIS_CACHE), execution));
     if (request.method === "GET" && path === "/api/lens/backtest") return json(withExecution(await lensBacktest(env.TIS_CACHE, url), execution));
     if (path.startsWith("/api/")) await authorize(request, rawEnv, "read");
-    if (request.method === "GET" && path === "/api/lens/compare") {
-      // 규칙 vs 무료 AI 판단 비교. AI 사용량을 쓰므로 읽기 키 필요(위 authorize 통과).
-      return json(withExecution(await lensCompare(env.TIS_CACHE, env, url, url.searchParams.get("ai") !== "0"), execution));
-    }
     if (request.method === "GET" && path === "/api/lens/signals") {
       const limit = Number(url.searchParams.get("limit") ?? "50");
       const signals = await listLensSignals(env.TIS_CACHE, Number.isFinite(limit) ? limit : 50);
