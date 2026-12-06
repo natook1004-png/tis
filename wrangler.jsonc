@@ -47,6 +47,8 @@
     "RISK_MAX_DAILY_LOSS_USD": "500",
     "RISK_MAX_ORDERS_PER_DAY": "5"
   },
+  // Workers AI (무료 사용량): AI 렌즈 판단 비교용(2026-12-06). 주문과 무관. 무료 한도를 넘으면 실패하고 규칙 판단만 남는다.
+  "ai": { "binding": "AI" },
   // Existing namespace "tis-cache".
   "kv_namespaces": [
     {
@@ -55,7 +57,7 @@
     }
   ],
   // R2 (TIS_ARCHIVE) is optional. R2 is not enabled on the account; archive writes are skipped when the binding is absent.
-  // Optional secret: FRED_API_KEY. Public FRED CSV is used when it is absent.
+  // Optional secrets: FRED_API_KEY, GEMINI_API_KEY (AI 렌즈 판단 무료 키, 없으면 Workers AI만 씀). Public FRED CSV is used when it is absent.
   // Secrets (set with `wrangler secret put`, owner only): TIS_READ_KEY, TIS_TRADE_KEY, KIWOOM_APPKEY,
   // KIWOOM_SECRETKEY, KIWOOM_ACCOUNT_NO, LIVE_TRADING_CONFIRM. They are optional at deploy time:
   // missing keys fail closed (API 503 KEYS_NOT_CONFIGURED, no Kiwoom calls, live trading off).

@@ -49,7 +49,7 @@ export type LensBacktest = {
 
 const round = (v: number | null, d = 2): number | null => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d);
 
-function summarize(management: Management, trades: LensTradeResult[]): LensBacktestSummary {
+export function summarizeTrades(management: Management, trades: LensTradeResult[]): LensBacktestSummary {
   const closed = trades.filter((t) => t.grossR !== null);
   const rs = closed.map((t) => t.grossR!);
   const net = closed.map((t) => t.netR!);
@@ -127,7 +127,12 @@ function simulate(bars: readonly Bar[], signals: { i: number; side: "LONG" | "SH
   return out;
 }
 
-export function backtestLens(bars: readonly Bar[], opts: { options?: Partial<LensOptions>; rules?: DecisionRules; feePctPerSide?: number; recent?: number } = {}): LensBacktest {
+export type BacktestWindow = { from?: string | null; to?: string | null };
+const inWindow = (time: string, w?: BacktestWindow) => (!w?.from || time >= w.from) && (!w?.to || time <= `${w.to}T23:59:59.999Z`);
+
+export { simulate };
+
+export function backtestLens(bars: readonly Bar[], opts: { options?: Partial<LensOptions>; rules?: DecisionRules; feePctPerSide?: number; recent?: number; window?: BacktestWindow } = {}): LensBacktest {
   const options = { ...DEFAULT_LENS_OPTIONS, ...(opts.options ?? {}) };
   const rules = opts.rules ?? DEFAULT_DECISION_RULES;
   const fee = opts.feePctPerSide ?? 0.05;
@@ -137,6 +142,7 @@ export function backtestLens(bars: readonly Bar[], opts: { options?: Partial<Len
   let setups = 0;
   lens.forEach((lb, i) => {
     if (lb.event !== "LONG_SETUP" && lb.event !== "SHORT_SETUP") return;
+    if (!inWindow(lb.time, opts.window)) return;
     setups += 1;
     const d = decideLens(lb, options, rules);
     decisions[d.decision] += 1;
@@ -146,7 +152,7 @@ export function backtestLens(bars: readonly Bar[], opts: { options?: Partial<Len
   });
   const ind = simulate(bars, signals, "indicator", fee);
   const half = simulate(bars, signals, "halfAtT1", fee);
-  const ready = lens.filter((l) => l.ready);
+  const ready = lens.filter((l) => l.ready && inWindow(l.time, opts.window));
   return {
     bars: bars.length,
     readyBars: ready.length,
@@ -155,7 +161,7 @@ export function backtestLens(bars: readonly Bar[], opts: { options?: Partial<Len
     setups,
     decisions,
     feePctPerSide: fee,
-    results: { indicator: summarize("indicator", ind), halfAtT1: summarize("halfAtT1", half) },
+    results: { indicator: summarizeTrades("indicator", ind), halfAtT1: summarizeTrades("halfAtT1", half) },
     recentTrades: half.slice(-(opts.recent ?? 20)),
     note: "모의 계산(주문 없음). 진입=신호 봉 종가, 같은 봉에서 손절·목표가 함께 닿으면 손절로 본다. indicator=목표2 또는 손절에서 전량 청산, halfAtT1=목표1에서 절반 익절 후 손절을 진입가로 이동. 슬리피지·펀딩비는 빠져 있다. 과거 결과는 미래를 보장하지 않는다.",
   };

@@ -24,13 +24,16 @@ const RUNTIME_VARS = [
 type RuntimeVar = (typeof RUNTIME_VARS)[number];
 
 /** Vars are strings at runtime even though wrangler snapshots their current literals. */
-export type RuntimeEnv = Omit<Env, RuntimeVar> & { [Key in RuntimeVar]: string } & {
+export type RuntimeEnv = Omit<Env, RuntimeVar | "AI"> & { [Key in RuntimeVar]: string } & {
   KRX_API_KEY?: string;
   FRED_API_KEY?: string;
+  GEMINI_API_KEY?: string;
   TIS_ARCHIVE?: R2Bucket;
+  AI?: { run(model: string, input: unknown): Promise<unknown> };
 };
 
 interface EnvWithOptionalKrx extends Env {
+  GEMINI_API_KEY?: string;
   KRX_API_KEY?: string;
   FRED_API_KEY?: string;
   TIS_ARCHIVE?: R2Bucket;
@@ -41,6 +44,8 @@ export function runtimeEnv(env: Env): RuntimeEnv {
   return {
     TIS_CACHE: source.TIS_CACHE,
     TIS_ARCHIVE: source.TIS_ARCHIVE,
+    AI: (source as unknown as { AI?: RuntimeEnv["AI"] }).AI,
+    GEMINI_API_KEY: source.GEMINI_API_KEY,
     TIS_READ_KEY: source.TIS_READ_KEY,
     TIS_TRADE_KEY: source.TIS_TRADE_KEY,
     KIWOOM_APPKEY: source.KIWOOM_APPKEY,

@@ -30,7 +30,7 @@ import { listJournal, journalView, parseMarks, recordJournalEntrySafely, updateJ
 import { journalStats } from "./journal/pnl.js";
 import { listSignals, recordSignals, signalStats } from "./signals/book.js";
 import { cardsFromEvaluation } from "./signals/why.js";
-import { lensBacktest, lensScan, listLensSignals } from "./lens/route.js";
+import { lensBacktest, lensCompare, lensScan, listLensSignals } from "./lens/route.js";
 import { lensPageResponse } from "./lens/page.js";
 
 const SCAN_CAP = 20;
@@ -64,6 +64,10 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "GET" && path === "/api/lens") return json(withExecution(await lensScan(env.TIS_CACHE, url), execution));
     if (request.method === "GET" && path === "/api/lens/backtest") return json(withExecution(await lensBacktest(env.TIS_CACHE, url), execution));
     if (path.startsWith("/api/")) await authorize(request, rawEnv, "read");
+    if (request.method === "GET" && path === "/api/lens/compare") {
+      // 규칙 vs 무료 AI 판단 비교. AI 사용량을 쓰므로 읽기 키 필요(위 authorize 통과).
+      return json(withExecution(await lensCompare(env.TIS_CACHE, env, url, url.searchParams.get("ai") !== "0"), execution));
+    }
     if (request.method === "GET" && path === "/api/lens/signals") {
       const limit = Number(url.searchParams.get("limit") ?? "50");
       const signals = await listLensSignals(env.TIS_CACHE, Number.isFinite(limit) ? limit : 50);

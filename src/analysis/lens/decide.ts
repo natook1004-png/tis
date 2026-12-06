@@ -12,9 +12,12 @@ export type DecisionRules = {
   minRewardRiskT2: number;
   /** "형성 중"으로 볼 점수 폭(문턱 아래 이 점수 안이면 WAIT) */
   formingBand: number;
+  /** 포지션 크기 계산(원본 my_rules: 계좌·1회 위험 %) */
+  accountUsd: number;
+  riskPct: number;
 };
 
-export const DEFAULT_DECISION_RULES: DecisionRules = { noCounterHtf: true, minRewardRiskT2: 2.0, formingBand: 10 };
+export const DEFAULT_DECISION_RULES: DecisionRules = { noCounterHtf: true, minRewardRiskT2: 2.0, formingBand: 10, accountUsd: 1000, riskPct: 1 };
 
 export type LensSignal = {
   time: string;
@@ -26,6 +29,9 @@ export type LensSignal = {
   target1: number | null;
   target2: number | null;
   rewardRiskT2: number | null;
+  /** 포지션 크기 = (계좌 × 위험%) ÷ |진입-손절|, 내림(소수 4자리) */
+  positionSizeUnits: number | null;
+  riskAmount: number | null;
   reasons: string[];
   concerns: string[];
   missing: string | null;
@@ -40,7 +46,7 @@ function weakFactors(f: Record<string, number>): string[] {
 /** 한 봉(확정봉)에 대한 판단. 셋업 이벤트가 있는 봉에서만 LONG/SHORT를 낸다(원본 규칙 1번). */
 export function decideLens(bar: LensBar, options: Partial<LensOptions> = {}, rules: DecisionRules = DEFAULT_DECISION_RULES): LensSignal {
   const o = { ...DEFAULT_LENS_OPTIONS, ...options };
-  const empty: LensSignal = { time: bar.time, decision: "WAIT", side: null, confidence: 0, entry: null, stop: null, target1: null, target2: null, rewardRiskT2: null, reasons: [], concerns: [], missing: null };
+  const empty: LensSignal = { time: bar.time, decision: "WAIT", side: null, confidence: 0, entry: null, stop: null, target1: null, target2: null, rewardRiskT2: null, positionSizeUnits: null, riskAmount: null, reasons: [], concerns: [], missing: null };
   if (!bar.ready || bar.longScore === null || bar.shortScore === null || !bar.longFactors || !bar.shortFactors) {
     return { ...empty, missing: "지표 계산에 필요한 봉이 아직 부족합니다(준비 중)." };
   }
@@ -75,7 +81,9 @@ export function decideLens(bar: LensBar, options: Partial<LensOptions> = {}, rul
       `국면 ${bar.regime}, 상위 시간대 ${bar.htfBias}`,
       bar.structure.event !== "NONE" ? `구조 돌파(${bar.structure.event})` : `구조 ${bar.structure.bias}`,
     ];
-    return { time: bar.time, decision: side, side, confidence: Math.max(0, Math.round(confidence)), entry: bar.trade.entry, stop: bar.trade.stop, target1: bar.trade.target1, target2: bar.trade.target2, rewardRiskT2: rr === null ? null : Math.round(rr * 100) / 100, reasons, concerns, missing: null };
+    const riskAmount = Math.round(rules.accountUsd * rules.riskPct) / 100;
+    const positionSizeUnits = risk > 0 ? Math.floor((riskAmount / risk) * 10000) / 10000 : null;
+    return { time: bar.time, decision: side, side, confidence: Math.max(0, Math.round(confidence)), entry: bar.trade.entry, stop: bar.trade.stop, target1: bar.trade.target1, target2: bar.trade.target2, rewardRiskT2: rr === null ? null : Math.round(rr * 100) / 100, positionSizeUnits, riskAmount, reasons, concerns, missing: null };
   }
   // 셋업이 없는 봉: 형성 중이면 무엇이 빠졌는지 말한다
   if (score >= o.scoreThreshold - rules.formingBand) {
