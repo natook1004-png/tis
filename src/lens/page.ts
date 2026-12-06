@@ -33,14 +33,14 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:4px 6px;b
 <div class="card"><div class="top"><b>과거 검증</b><span class="note">약 3,000봉 리플레이</span></div>
 <div class="row" style="margin-top:8px"><button data-bt="BTCUSDT">BTC</button><button data-bt="ETHUSDT">ETH</button><button data-bt="SOLUSDT">SOL</button></div>
 <div id="bt" class="note">종목을 누르면 과거 신호를 한 봉씩 진행해 성적을 계산합니다(처음엔 10초쯤 걸릴 수 있어요).</div></div>
-<div class="card"><div class="top"><b>규칙 vs AI 판단 비교</b><span class="note">무료 AI · 읽기 키 필요</span></div>
+<div class="card"><div class="top"><b>규칙 vs AI 판단 비교</b><span class="note">무료 AI · 키 필요 없음</span></div>
 <div class="row" style="margin-top:8px">
 <select id="cs" aria-label="종목"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select>
 <input id="cf" type="date" aria-label="시작일" value="2026-11-01"><input id="ct" type="date" aria-label="종료일" value="2026-11-17">
 <select id="cm" aria-label="설정"><option value="original">원본 설정(상위 시간대 중립)</option><option value="tis">TIS 설정(일봉 바이어스)</option></select>
 <button id="cgo">비교하기</button></div>
 <div id="cmpLatest" class="note">저장된 비교 결과 불러오는 중…</div>
-<div class="note" style="margin-top:10px">직접 기간을 바꿔 비교하려면(읽기 키 필요):</div>
+<div class="note" style="margin-top:10px">직접 기간·종목을 바꿔 비교하기(무료 AI 하루 한도 안에서):</div>
 <div id="cmp" class="note">원본 게시물(11월 1~17일, +9.01R)과 같은 조건으로 규칙 판단과 AI 판단의 성적을 나란히 봅니다. 처음엔 셋업마다 AI를 불러 30초쯤 걸릴 수 있어요.</div></div>
 <p class="note">참고용 분석입니다. 매수·매도 결정과 주문은 사장님이 합니다. 계산식은 TradingView 지표 "AI Agent Lens"(MIT)를 서버로 옮긴 것입니다.</p>
 </main>
@@ -85,13 +85,12 @@ document.querySelectorAll("[data-tf]").forEach(function(b){b.addEventListener("c
 document.querySelectorAll("[data-bt]").forEach(function(b){b.addEventListener("click",function(){bt(b.getAttribute("data-bt"));});});
 $("reload").addEventListener("click",load);
 function readKey(){try{return localStorage.getItem("tisReadKey")||"";}catch(e){return "";}}
-function cmp(){var box=$("cmp");var k=readKey();
-  if(!k){box.textContent="";box.appendChild(el("span","err","읽기 키가 없습니다. 대시보드(/)에서 읽기 키를 한 번 저장한 뒤 다시 눌러 주세요."));return;}
+function cmp(){var box=$("cmp");
   box.textContent="AI 판단 불러오는 중… (처음엔 30초쯤)";
   var q="/api/lens/compare?symbol="+$("cs").value+"&tf="+st.tf+"&mode="+$("cm").value+"&from="+$("cf").value+"&to="+$("ct").value;
-  fetch(q,{headers:{authorization:"Bearer "+k}}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(r.status===401?"읽기 키가 맞지 않습니다":((j&&j.error)||("HTTP "+r.status)));return j;});}).then(function(j){
+  getJson(q).then(function(j){
     box.textContent="";var c=j.compare;if(!c){box.appendChild(el("span","err","시세가 부족합니다: "+(j.missing||[]).join(", ")));return;}
-    box.appendChild(el("div","note","셋업 "+c.setups+"번 · AI 답 "+c.aiAnswered+"번"+(c.aiCapped?" (한 번에 40번까지만 물음 — 다시 누르면 이어서)":"")+(j.aiAvailable?"":" · AI 연결 없음")));
+    box.appendChild(el("div","note","셋업 "+c.setups+"번 · AI 답 "+c.aiAnswered+"번"+(c.aiCapped?" (오늘 AI 한도 또는 한 번 40번 제한 — 나머지는 규칙 판단만, 다시 누르면 이어서)":"")+(j.aiAvailable?"":" · AI 연결 없음")));
     var tb=el("table");var h=el("tr");["판단","관리 방식","거래","승률","합계 R","수수료 뺀 R"].forEach(function(x){h.appendChild(el("th",null,x));});tb.appendChild(h);
     [["규칙",c.rule],["AI",c.ai]].forEach(function(p){if(!p[1])return;[["halfAtT1","목표1 절반"],["indicator","전량"]].forEach(function(m){var s=p[1][m[0]];var r=el("tr");r.appendChild(el("td",null,p[0]));r.appendChild(el("td",null,m[1]));[s.closed,s.winRate==null?"-":s.winRate+"%",s.totalR,s.totalNetR].forEach(function(v){r.appendChild(el("td","num",v==null?"-":v));});tb.appendChild(r);});});
     box.appendChild(tb);

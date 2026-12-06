@@ -144,7 +144,7 @@ export function makeLensJudge(env: LensAiEnv, fetchImpl?: typeof fetch): AiJudge
 }
 
 /** mode=original: 원본 지표 설정(4시간 차트에 상위 시간대 중립) / mode=tis: 일봉 바이어스(기본) */
-export async function lensCompare(kv: Kv, env: LensAiEnv, url: URL, withAi: boolean, deps: Deps & { judge?: AiJudge | null } = {}) {
+export async function lensCompare(kv: Kv, env: LensAiEnv, url: URL, withAi: boolean, deps: Deps & { judge?: AiJudge | null; aiBudgetPerDay?: number } = {}) {
   const interval = intervalOf(url.searchParams.get("tf"));
   const symbol = parseSymbols(url.searchParams.get("symbol"))[0]!;
   const mode = url.searchParams.get("mode") === "original" ? "original" : "tis";
@@ -157,7 +157,16 @@ export async function lensCompare(kv: Kv, env: LensAiEnv, url: URL, withAi: bool
     get: async (k: string) => { const v = await kv.get(k).catch(() => null); try { return v ? (JSON.parse(v) as AiDecision) : null; } catch { return null; } },
     put: async (k: string, v: AiDecision) => { await kv.put(k, JSON.stringify(v), { expirationTtl: 60 * 60 * 24 * 60 }).catch(() => undefined); },
   };
-  const compare = await compareRuleVsAi(symbol, interval, loaded.bars, judge, { options: mode === "original" ? { htf: "none" } : {}, window, cache, maxCalls: 40, cacheTag: mode });
+  // 키 없이 열린 경로는 하루 공용 AI 한도 안에서만 새로 묻는다(저장된 답은 한도와 무관하게 다시 씀)
+  let maxCalls = 40;
+  const budgetKey = `lens:ai:budget:${new Date(deps.now ?? Date.now()).toISOString().slice(0, 10)}`;
+  let used = 0;
+  if (deps.aiBudgetPerDay !== undefined) {
+    used = Number((await kv.get(budgetKey).catch(() => null)) ?? "0") || 0;
+    maxCalls = Math.max(0, Math.min(40, deps.aiBudgetPerDay - used));
+  }
+  const compare = await compareRuleVsAi(symbol, interval, loaded.bars, judge, { options: mode === "original" ? { htf: "none" } : {}, window, cache, maxCalls, cacheTag: mode });
+  if (deps.aiBudgetPerDay !== undefined && compare.aiAsked > 0) await kv.put(budgetKey, String(used + compare.aiAsked), { expirationTtl: 2 * 86400 }).catch(() => undefined);
   return { symbol, timeframe: interval, mode, source: loaded.source, quality: loaded.quality, missing: loaded.missing, aiAvailable: Boolean(judge), compare, orderPlaced: false };
 }
 
