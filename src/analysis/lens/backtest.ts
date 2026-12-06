@@ -132,6 +132,22 @@ const inWindow = (time: string, w?: BacktestWindow) => (!w?.from || time >= w.fr
 
 export { simulate };
 
+/** 전체 거래 목록(지표 청산 방식). 매매일지 기록용(2026-12-06). */
+export function lensTrades(bars: readonly Bar[], opts: { options?: Partial<LensOptions>; rules?: DecisionRules; feePctPerSide?: number } = {}): LensTradeResult[] {
+  const options = { ...DEFAULT_LENS_OPTIONS, ...(opts.options ?? {}) };
+  const rules = opts.rules ?? DEFAULT_DECISION_RULES;
+  const lens = computeLens(bars, options);
+  const signals: { i: number; side: "LONG" | "SHORT"; entry: number; stop: number; t1: number; t2: number; confidence: number }[] = [];
+  lens.forEach((lb, i) => {
+    if (lb.event !== "LONG_SETUP" && lb.event !== "SHORT_SETUP") return;
+    const d = decideLens(lb, options, rules);
+    if ((d.decision === "LONG" || d.decision === "SHORT") && d.entry !== null && d.stop !== null && d.target1 !== null && d.target2 !== null) {
+      signals.push({ i, side: d.decision, entry: d.entry, stop: d.stop, t1: d.target1, t2: d.target2, confidence: d.confidence });
+    }
+  });
+  return simulate(bars, signals, "indicator", opts.feePctPerSide ?? 0.05);
+}
+
 export function backtestLens(bars: readonly Bar[], opts: { options?: Partial<LensOptions>; rules?: DecisionRules; feePctPerSide?: number; recent?: number; window?: BacktestWindow } = {}): LensBacktest {
   const options = { ...DEFAULT_LENS_OPTIONS, ...(opts.options ?? {}) };
   const rules = opts.rules ?? DEFAULT_DECISION_RULES;
