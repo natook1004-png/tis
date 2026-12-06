@@ -28,3 +28,8 @@ owner: claude · 요청: 사장님 "구축 시작"(TradingView+Claude 트레이�
 
 ## 되돌리기
 - 이 PR을 revert하면 됨(새 파일 위주, 기존 동작 변경은 크론 칸에 lens 작업 추가 1곳)
+
+## 추가(같은 날) — 배포 뒤 시세 출처 막힘 대응
+- 배포 확인(#57, d3f4d30): `/api/lens` 응답에서 Binance·Bybit 모두 HTTP 403(Cloudflare에서 차단) → 세 종목 UNMEASURED
+- 대응: OKX(4Hutc) → Kraken(최근 720봉) → 야후 1시간봉을 UTC 4시간·일봉으로 묶기(야후 일봉은 TIS가 이미 Cloudflare에서 쓰는 출처) 순서로 대체 출처 추가, 출처마다 8초 제한
+- 시험 144개 통과, tsc 통과

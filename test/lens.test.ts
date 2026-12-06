@@ -4,7 +4,7 @@ import { backtestLens } from "../src/analysis/lens/backtest.js";
 import { decideLens } from "../src/analysis/lens/decide.js";
 import { computeLens } from "../src/analysis/lens/engine.js";
 import { ema, percentRank, pivots, rma, rsi, sma } from "../src/analysis/lens/series.js";
-import { closedOnly, loadCryptoBars } from "../src/market/crypto-bars.js";
+import { aggregateBars, closedOnly, loadCryptoBars } from "../src/market/crypto-bars.js";
 import { scheduledJobs } from "../src/jobs/schedule.js";
 import { lensScan, listLensSignals, recordLensSignals } from "../src/lens/route.js";
 
@@ -146,6 +146,37 @@ describe("crypto bars", () => {
     expect(r2.quality).toBe("UNMEASURED");
     expect(r2.bars).toEqual([]);
     expect((await loadCryptoBars("삼성전자", "4h", 100, { fetchImpl: dead })).missing).toEqual(["SYMBOL_NOT_SUPPORTED"]);
+  });
+});
+
+describe("crypto bars fallback (2026-12-06 Binance·Bybit 403)", () => {
+  const H1 = 3_600_000;
+  const hourly = Array.from({ length: 48 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1) + i * H1).toISOString(), open: 100 + i, high: 101 + i, low: 99 + i, close: 100.5 + i, volume: 10 }));
+  it("1시간봉을 UTC 4시간 칸으로 묶는다", () => {
+    const four = aggregateBars(hourly, "4h");
+    expect(four).toHaveLength(12);
+    expect(four[0]).toEqual({ date: "2026-01-01T00:00:00.000Z", open: 100, high: 104, low: 99, close: 103.5, volume: 40 });
+    expect(aggregateBars(hourly, "1d")).toHaveLength(2);
+  });
+  it("거래소가 모두 막히면 추가 출처(야후 1시간봉 묶음)로 받는다", async () => {
+    const blocked = (async () => new Response("forbidden", { status: 403 })) as unknown as typeof fetch;
+    const hours = Array.from({ length: 4 * 400 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1) + i * H1).toISOString(), open: 100, high: 102, low: 98, close: 101, volume: 5 }));
+    const r = await loadCryptoBars("BTCUSDT", "4h", 300, { fetchImpl: blocked, now: Date.UTC(2027, 0, 1), extra: [{ name: "yahoo-1h", load: async (_s, iv) => aggregateBars(hours, iv) }] });
+    expect(r.source).toBe("yahoo-1h");
+    expect(r.bars).toHaveLength(300);
+    expect(r.missing).toEqual(expect.arrayContaining(["BINANCE_HTTP_403", "BYBIT_HTTP_403", "OKX_HTTP_403", "KRAKEN_HTTP_403"]));
+  });
+  it("OKX 형식(최신순, after 페이지)을 읽는다", async () => {
+    const rows = makeBars(150, 5, Date.UTC(2026, 0, 1)).map((b) => [String(Date.parse(b.date)), String(b.open), String(b.high), String(b.low), String(b.close), String(b.volume)]).reverse();
+    const okx = (async (url: string) => {
+      if (!url.includes("okx.com")) return new Response("x", { status: 403 });
+      const after = Number(new URL(url).searchParams.get("after") ?? Infinity);
+      return new Response(JSON.stringify({ code: "0", data: rows.filter((r) => Number(r[0]) < after).slice(0, 100) }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const r = await loadCryptoBars("ETHUSDT", "4h", 120, { fetchImpl: okx, now: Date.UTC(2027, 0, 1) });
+    expect(r.source).toBe("okx");
+    expect(r.bars).toHaveLength(120);
+    expect(Date.parse(r.bars[1]!.date) - Date.parse(r.bars[0]!.date)).toBe(H4);
   });
 });
 
