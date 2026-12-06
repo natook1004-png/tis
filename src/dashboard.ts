@@ -366,6 +366,12 @@ textarea{min-height:112px;resize:vertical;font-family:var(--mono);font-size:13px
     <div class="panel-b flush" id="journalTable"></div>
   </div>
 </section>
+<section class="block" id="lensLog">
+  <div class="panel">
+    <div class="panel-h"><h2>AI 렌즈 모의 판단</h2><p id="lensLead">4시간봉 셋업이 나올 때 자동으로 남기는 모의 판단입니다. 주문하지 않습니다.</p></div>
+    <div class="panel-b flush" id="lensTable"></div>
+  </div>
+</section>
 <section class="block" id="paper">
   <div class="panel">
     <div class="panel-h"><h2>모의투자 기록</h2><p id="paperLead">모의(paper) 주문과 판단만 보여 줍니다. 실거래 기록은 이 표에 넣지 않습니다. 가격이 없으면 미측정입니다.</p></div>
@@ -581,6 +587,13 @@ function renderJournal(trades,stats){
 function marketLabel(m){if(m==="KR")return "국내";if(m==="US")return "미국";if(m==="CRYPTO")return "코인";return m?String(m):"";}
 function paperStatusBadge(s){if(s==="filled")return badge("on","체결");if(s==="sent")return badge("info","접수");if(s==="blocked")return badge("off","차단");if(s==="rejected")return badge("off","거절");if(s==="uncertain")return badge("mid","미확인");if(s==="duplicate")return badge("mute","중복");return '<span class="um">미측정</span>';}
 function paperPriceCell(t){var cell=numCell(t.price,4);if(cell.sort===null)return cell;var kind=t.priceKind==="fill"?"체결가":t.priceKind==="order"?"주문가":"";if(!kind)return cell;return {html:cell.html+" "+badge("mute",kind),sort:cell.sort};}
+function renderLens(list){
+  var dec={LONG:"매수 판단",SHORT:"매도 판단",WAIT:"대기",SKIP:"건너뜀"};
+  var rows=(list||[]).map(function(x){noteStamp("journal",x.recordedAt);var t=typeof x.time==="number"?new Date(x.time*(x.time<1e12?1000:1)).toISOString():x.time;return [{html:'<span class="num">'+esc(fmtWhen(t)||"")+'</span>',sort:timeValue(t)},textCell(x.symbol),textCell(x.timeframe),textCell(dec[x.decision]||x.decision||""),numCell(x.confidence,0),numCell(x.entry,2),numCell(x.stop,2),numCell(x.target1,2),numCell(x.target2,2)];});
+  $("lensLead").textContent="4시간봉 셋업이 나올 때 자동으로 남기는 모의 판단입니다. 주문하지 않습니다. 기록 "+rows.length+"건.";
+  setTable("lensTable",[{id:"time",label:"봉 시각"},{id:"sym",label:"종목"},{id:"tf",label:"봉"},{id:"dec",label:"판단"},{id:"conf",label:"확신",align:"right"},{id:"entry",label:"진입",align:"right"},{id:"stop",label:"손절",align:"right"},{id:"t1",label:"목표1",align:"right"},{id:"t2",label:"목표2",align:"right"}],rows,{emptyTitle:"아직 판단 기록이 없습니다",emptyBody:"점수가 70을 새로 넘는 4시간봉이 나오면 자동으로 쌓입니다. 과거 성적은 /lens 화면에서 볼 수 있습니다.",minWidth:820,sortKey:"time",sortDir:-1,label:"AI 렌즈 모의 판단"});
+  refreshAsOf();
+}
 function renderPaper(payload){
   var body=payload&&payload.trades?payload: {trades:Array.isArray(payload)?payload:[],book:payload&&payload.book};
   var trades=body.trades||[];
@@ -642,8 +655,8 @@ function markSignals(v){var text=fmtWhen(v);$("signalAsOf").textContent=text?("�
 function loadLive(){
   clearErr();setLoading(true);
   if(!cache.macro)emptyAll("불러오는 중…","캐시를 읽고 있습니다.");
-  Promise.all([api("/api/macro"),api("/api/signals/stats"),api("/api/signals/recent"),api("/api/journal"),api("/api/journal/stats"),api("/api/paper/trades")]).then(function(all){
-    setLoading(false);renderMacro(all[0]);renderHits(all[1]);renderSignals(all[2].signals||[]);renderJournal(all[3].trades||[],all[4]);renderPaper(all[5]);markSignals(new Date().toISOString());
+  Promise.all([api("/api/macro"),api("/api/signals/stats"),api("/api/signals/recent"),api("/api/journal"),api("/api/journal/stats"),api("/api/paper/trades"),api("/api/lens/signals?limit=100").catch(function(){return {signals:[]};})]).then(function(all){
+    setLoading(false);renderMacro(all[0]);renderHits(all[1]);renderSignals(all[2].signals||[]);renderJournal(all[3].trades||[],all[4]);renderPaper(all[5]);renderLens(all[6].signals||[]);markSignals(new Date().toISOString());
   }).catch(function(e){setLoading(false);showErr(e.message);$("regimeText").textContent=e.message;emptyAll("불러오지 못함",e.message);});
 }
 function idle(){
@@ -656,7 +669,7 @@ function showKeyForm(){$("keyEntry").hidden=false;$("keyClear").hidden=true;}
 function showSavedKey(){$("keyEntry").hidden=true;$("keyClear").hidden=false;$("key").value="";$("keyMsg").innerHTML='<span class="ok">이 브라우저에 읽기 키가 있습니다</span>';}
 function promptKey(msg){showKeyForm();if(msg)$("keyMsg").innerHTML='<span class="bad">'+esc(msg)+'</span>';if((location.hash||"#")!=="#tools")location.hash="#tools";var tool=$("keyTool");if(tool&&tool.scrollIntoView){try{tool.scrollIntoView({block:"center"});}catch(e){}}try{$("key").focus();}catch(e){}}
 function rejectAuth(){forgetKey();promptKey("읽기 키가 맞지 않습니다. 다시 넣어 주세요.");var err=new Error("읽기 키가 맞지 않습니다");err.auth=true;return err;}
-function api(path,body){if(!key())return Promise.reject(new Error("읽기 키를 먼저 저장하세요"));return fetch(path,{method:body?"POST":"GET",headers:Object.assign({authorization:"Bearer "+key()},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().then(function(j){if(r.status===401)throw rejectAuth();if(!r.ok)throw new Error(explain(j,r.status));return j;},function(){if(r.status===401)throw rejectAuth();throw new Error("서버에 연결하지 못했습니다.");});}).catch(function(e){if(e&&e.name==="Error")throw e;throw new Error("서버에 연결하지 못했습니다.");});}
+function api(path,body){if(!key()&&body)return Promise.reject(new Error("읽기 키를 먼저 저장하세요"));return fetch(path,{method:body?"POST":"GET",headers:Object.assign(key()?{authorization:"Bearer "+key()}:{},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().then(function(j){if(r.status===401)throw rejectAuth();if(!r.ok)throw new Error(explain(j,r.status));return j;},function(){if(r.status===401)throw rejectAuth();throw new Error("서버에 연결하지 못했습니다.");});}).catch(function(e){if(e&&e.name==="Error")throw e;throw new Error("서버에 연결하지 못했습니다.");});}
 function syms(id){return $(id).value.split(/[,\\s]+/).map(function(s){return s.trim().toUpperCase();}).filter(Boolean).slice(0,20);}
 function renderHealth(h){
   h=h||{};
@@ -705,8 +718,7 @@ fetch("/health").then(function(r){return r.json();}).then(renderHealth).catch(fu
 migrateReadKey();
 if(key())showSavedKey();else showKeyForm();
 if(/[?&]sample=1/.test(location.search))sample();
-else if(key())loadLive();
-else idle();
+else loadLive();
 var actionBusy=false;
 function lockActions(){actionBusy=true;$("runAnalysisBtn").disabled=true;$("refreshSignalsBtn").disabled=true;$("actions").setAttribute("aria-busy","true");}
 function unlockActions(){actionBusy=false;$("runAnalysisBtn").disabled=false;$("refreshSignalsBtn").disabled=false;$("runAnalysisBtn").textContent="분석 실행";$("refreshSignalsBtn").textContent="신호 조회";$("actions").setAttribute("aria-busy","false");}

@@ -220,7 +220,9 @@ describe("paper trade ledger", () => {
     expect(orderBody.orderPlaced).toBe(true);
 
     const anon = await handleRequest(new Request("https://tis.test/api/paper/trades"), asWorkerEnv(env));
-    expect(anon.status).toBe(401);
+    expect(anon.status).toBe(200);
+    const wrong = await handleRequest(new Request("https://tis.test/api/paper/trades", { headers: { authorization: "Bearer wrong" } }), asWorkerEnv(env));
+    expect(wrong.status).toBe(401);
     const denied = await handleRequest(
       new Request("https://tis.test/api/trade/orders", {
         method: "POST",

@@ -75,7 +75,9 @@ describe("paper daily record", () => {
     await runPaperDailySnapshot(env, new Date("2026-11-27T00:00:00Z"), async () => []);
     await runPaperDailySnapshot(env, new Date("2026-11-28T00:00:00Z"), async () => []);
     const anon = await handleRequest(new Request("https://tis.test/api/paper/daily?limit=5"), asWorkerEnv(env));
-    expect(anon.status).toBe(401);
+    expect(anon.status).toBe(200);
+    const wrong = await handleRequest(new Request("https://tis.test/api/paper/daily?limit=5", { headers: { authorization: "Bearer wrong" } }), asWorkerEnv(env));
+    expect(wrong.status).toBe(401);
     const res = await handleRequest(new Request("https://tis.test/api/paper/daily?limit=5", { headers: { authorization: "Bearer read-key-test" } }), asWorkerEnv(env));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { days: { date: string }[]; count: number; orderPlaced: boolean };
