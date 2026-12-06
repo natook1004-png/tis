@@ -50,8 +50,10 @@ export function withPnl(entries: readonly JournalEntry[], marks: ReadonlyMap<str
   const openQty = new Map<number, number>();
   for (const item of order) {
     const entry = item.entry;
-    const backtestRealized = entry.mode === "backtest" && entry.price !== null && entry.exitPrice !== null && entry.price > 0
-      ? round((entry.exitPrice - entry.price) * entry.quantity, 4)
+    // 진입·청산가가 한 줄에 같이 있는 기록(과거검증, AI 렌즈 모의 거래). 매도 줄은 숏으로 본다.
+    const direction = entry.side === "sell" ? -1 : 1;
+    const backtestRealized = entry.price !== null && entry.exitPrice !== null && entry.price > 0
+      ? round((entry.exitPrice - entry.price) * entry.quantity * direction, 4)
       : null;
     if (backtestRealized !== null) {
       realized.set(item.index, { pnl: backtestRealized, quality: "MEASURED" });
@@ -100,16 +102,16 @@ export function withPnl(entries: readonly JournalEntry[], marks: ReadonlyMap<str
 }
 
 export function journalStats(rows: readonly JournalRow[]) {
-  const closed = rows.filter((row) => row.side === "sell" && row.realizedPnl !== null && row.pnlQuality === "MEASURED");
-  const backtestClosed = rows.filter((row) => row.mode === "backtest" && row.realizedPnl !== null);
-  const sample = [...closed, ...backtestClosed.filter((row) => row.side === "buy")];
+  const closed = rows.filter((row) => row.exitPrice === null && row.side === "sell" && row.realizedPnl !== null && row.pnlQuality === "MEASURED");
+  const roundTrips = rows.filter((row) => row.exitPrice !== null && row.realizedPnl !== null);
+  const sample = [...closed, ...roundTrips];
   const byStrategy = new Map<string, JournalRow[]>();
   for (const row of sample) {
     const key = row.strategy ?? "unspecified";
     byStrategy.set(key, [...(byStrategy.get(key) ?? []), row]);
   }
   return {
-    definition: "A win is a measured closing sell, or a backtest row, whose realized PnL is above zero. Open intents without a fill are excluded.",
+    definition: "A win is a measured closing sell, or a row with both entry and exit price (backtest or AI lens paper trade), whose realized PnL is above zero. Open intents without a fill are excluded.",
     count: sample.length,
     wins: sample.filter((row) => (row.realizedPnl ?? 0) > 0).length,
     winRate: sample.length ? round(sample.filter((row) => (row.realizedPnl ?? 0) > 0).length / sample.length, 4) : null,

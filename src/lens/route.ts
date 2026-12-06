@@ -7,9 +7,17 @@ import { decideLens, type LensSignal } from "../analysis/lens/decide.js";
 import { computeLens, DEFAULT_LENS_OPTIONS, LENS_SCHEMA, type LensBar } from "../analysis/lens/engine.js";
 import { aggregateBars, loadCryptoBars, type CryptoInterval, type ExtraSource } from "../market/crypto-bars.js";
 import { getYahooHourlyBars } from "../market/yahoo.js";
+import { lensTrades } from "../analysis/lens/backtest.js";
+import type { Bar } from "../analysis/bars.js";
+import { recordJournalEntries } from "../journal/store.js";
 
 export const LENS_DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
 export const LENS_SIGNALS_KEY = "lens:signals:v1";
+/** 모의 기록은 원본 설정(상위 시간대 중립)으로 한다: 3개월 검증에서 tis 설정(약 0R)보다 나았다(2026-12-06 사장님 결정). */
+export const LENS_LIVE_OPTIONS = { htf: "none" as const };
+export const LENS_JOURNAL_SEEN_KEY = "lens:journal:seen:v1";
+export const LENS_JOURNAL_START_KEY = "lens:journal:start:v1";
+const LENS_JOURNAL_RISK_USD = 10; // 가상 계좌 1,000달러 × 1% = 1R
 const SCAN_BARS = 800; // EMA200 + ATR 백분위 100 + 일봉 EMA50(약 300봉)을 채우고 남게
 const SCAN_TTL = 300; // 5분
 const BACKTEST_TTL = 3 * 3600;
@@ -107,22 +115,39 @@ export async function listLensSignals(kv: Kv, limit = 50): Promise<RecordedLensS
 }
 
 /** 4시간봉이 막 닫힌 크론 칸에서: 새 셋업 판단을 모의 기록으로 남긴다(중복은 symbol+봉시각으로 막음). */
-export async function recordLensSignals(kv: Kv, deps: Deps = {}, symbols = LENS_DEFAULT_SYMBOLS): Promise<number> {
+type PreBars = Map<string, Bar[]>;
+async function barsFor(kv: Kv, deps: Deps, symbol: string, pre?: PreBars): Promise<Bar[]> {
+  const hit = pre?.get(symbol);
+  if (hit) return hit;
+  const loaded = await loadCryptoBars(symbol, "4h", SCAN_BARS, withYahoo(kv, deps));
+  pre?.set(symbol, loaded.bars);
+  return loaded.bars;
+}
+
+/** 4시간 크론: 종목마다 시세를 한 번만 받아 신호 기록과 매매일지 기록에 같이 쓴다(하위 요청 수 절약). */
+export async function runLensCron(kv: Kv, deps: Deps = {}, symbols = LENS_DEFAULT_SYMBOLS) {
+  const pre: PreBars = new Map();
+  const signals = await recordLensSignals(kv, deps, symbols, pre);
+  const journal = await recordLensJournal(kv, deps, symbols, pre);
+  return { signals, journal };
+}
+
+export async function recordLensSignals(kv: Kv, deps: Deps = {}, symbols = LENS_DEFAULT_SYMBOLS, pre?: PreBars): Promise<number> {
   const raw = await kv.get(LENS_SIGNALS_KEY).catch(() => null);
   let list: RecordedLensSignal[] = [];
   try { list = raw ? (JSON.parse(raw) as RecordedLensSignal[]) : []; } catch { list = []; }
   const seen = new Set(list.map((s) => `${s.symbol}|${s.timeframe}|${s.time}`));
   let added = 0;
   for (const symbol of symbols) {
-    const loaded = await loadCryptoBars(symbol, "4h", SCAN_BARS, withYahoo(kv, deps));
-    if (!loaded.bars.length) continue;
-    const lens = computeLens(loaded.bars);
+    const bars = await barsFor(kv, deps, symbol, pre);
+    if (!bars.length) continue;
+    const lens = computeLens(bars, LENS_LIVE_OPTIONS);
     // 마지막 3봉 안의 셋업만(크론이 한 번 빠져도 따라잡음)
     for (const b of lens.slice(-3)) {
       if (b.event !== "LONG_SETUP" && b.event !== "SHORT_SETUP") continue;
       const key = `${symbol}|4h|${b.time}`;
       if (seen.has(key)) continue;
-      const d = decideLens(b);
+      const d = decideLens(b, LENS_LIVE_OPTIONS);
       list.push({ symbol, timeframe: "4h", time: b.time, event: b.event, decision: d.decision, confidence: d.confidence, entry: d.entry, stop: d.stop, target1: d.target1, target2: d.target2, recordedAt: new Date(deps.now ?? Date.now()).toISOString(), mode: "paper" });
       seen.add(key);
       added += 1;
@@ -210,4 +235,67 @@ export async function latestCompares(kv: Kv) {
     items.push({ preset: p, at: stored?.at ?? null, result: stored?.result ?? null });
   }
   return { items, orderPlaced: false, note: "AI 판단은 서버 크론이 한 시간에 한 번 무료 AI로 계산해 저장한 결과입니다. 참고용이며 주문하지 않습니다." };
+}
+
+// ---- 매매일지 기록 (2026-12-06) ----
+const EXIT_KO: Record<string, string> = { TARGET_2: "목표2 도달", STOP: "손절", STOP_AFTER_T1: "목표1 뒤 손절", BREAKEVEN_AFTER_T1: "본전 청산", REPLACED: "반대 신호로 정리" };
+
+/**
+ * 끝난 AI 렌즈 거래를 매매일지에 한 줄씩 넣는다(주문 없음).
+ * 처음 돌 때 시각을 기준점으로 저장하고, 그 전에 시작한 거래는 "backtest"(과거검증), 뒤에 시작한 거래는 "paper"(모의)로 넣는다.
+ * 1R = 10달러(가상 1,000달러의 1%). 청산가는 수수료(편도 0.05%)를 뺀 값으로 적어 손익이 순손익과 같게 한다.
+ */
+export async function recordLensJournal(kv: Kv, deps: Deps = {}, symbols = LENS_DEFAULT_SYMBOLS, pre?: PreBars): Promise<{ added: number; backtest: number; paper: number }> {
+  const nowIso = new Date(deps.now ?? Date.now()).toISOString();
+  let start = await kv.get(LENS_JOURNAL_START_KEY).catch(() => null);
+  if (!start) {
+    start = nowIso;
+    await kv.put(LENS_JOURNAL_START_KEY, start);
+  }
+  const rawSeen = await kv.get(LENS_JOURNAL_SEEN_KEY).catch(() => null);
+  let seenList: string[] = [];
+  try { seenList = rawSeen ? (JSON.parse(rawSeen) as string[]) : []; } catch { seenList = []; }
+  const seen = new Set(seenList);
+  const rows: Parameters<typeof recordJournalEntries>[1] = [];
+  let backtest = 0;
+  let paper = 0;
+  for (const symbol of symbols) {
+    const bars = await barsFor(kv, deps, symbol, pre);
+    if (bars.length < 400) continue;
+    for (const t of lensTrades(bars, { options: LENS_LIVE_OPTIONS })) {
+      if (t.exit === "OPEN" || t.closedAt === null || t.netR === null) continue;
+      const key = `${symbol}|${t.openedAt}`;
+      if (seen.has(key)) continue;
+      const risk = Math.abs(t.entry - t.stop);
+      if (!(risk > 0) || !(t.entry > 0)) continue;
+      const dir = t.side === "LONG" ? 1 : -1;
+      const mode = t.openedAt < start ? "backtest" : "paper";
+      const qty = LENS_JOURNAL_RISK_USD / risk;
+      const exitPrice = t.entry + dir * t.netR * risk;
+      rows.push({
+        ticker: symbol,
+        side: t.side === "LONG" ? "buy" : "sell",
+        quantity: Math.round(qty * 1e8) / 1e8,
+        price: t.entry,
+        time: t.openedAt,
+        mode,
+        status: "filled",
+        signalId: null,
+        whySummaryKo: `AI 렌즈 ${t.side === "LONG" ? "롱" : "숏"} · ${EXIT_KO[t.exit] ?? t.exit} · ${t.netR >= 0 ? "+" : ""}${t.netR}R(수수료 뺀 값) · 청산 ${t.closedAt}`,
+        strategy: "ai-lens",
+        orderId: null,
+        fillPrice: t.entry,
+        fillQuantity: Math.round(qty * 1e8) / 1e8,
+        fillTime: t.openedAt,
+        exitPrice: Math.round(exitPrice * 1e6) / 1e6,
+      });
+      seen.add(key);
+      if (mode === "backtest") backtest += 1; else paper += 1;
+    }
+  }
+  if (rows.length) {
+    await recordJournalEntries({ TIS_CACHE: kv as never }, rows);
+    await kv.put(LENS_JOURNAL_SEEN_KEY, JSON.stringify([...seen].slice(-2000)));
+  }
+  return { added: rows.length, backtest, paper };
 }

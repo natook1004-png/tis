@@ -655,7 +655,7 @@ function markSignals(v){var text=fmtWhen(v);$("signalAsOf").textContent=text?("�
 function loadLive(){
   clearErr();setLoading(true);
   if(!cache.macro)emptyAll("불러오는 중…","캐시를 읽고 있습니다.");
-  Promise.all([api("/api/macro"),api("/api/signals/stats"),api("/api/signals/recent"),api("/api/journal"),api("/api/journal/stats"),api("/api/paper/trades"),api("/api/lens/signals?limit=100").catch(function(){return {signals:[]};})]).then(function(all){
+  Promise.all([api("/api/macro"),api("/api/signals/stats"),api("/api/signals/recent"),api("/api/journal?limit=200"),api("/api/journal/stats"),api("/api/paper/trades"),api("/api/lens/signals?limit=100").catch(function(){return {signals:[]};})]).then(function(all){
     setLoading(false);renderMacro(all[0]);renderHits(all[1]);renderSignals(all[2].signals||[]);renderJournal(all[3].trades||[],all[4]);renderPaper(all[5]);renderLens(all[6].signals||[]);markSignals(new Date().toISOString());
   }).catch(function(e){setLoading(false);showErr(e.message);$("regimeText").textContent=e.message;emptyAll("불러오지 못함",e.message);});
 }

@@ -18,6 +18,20 @@ export async function recordJournalEntry(env: RuntimeEnv, input: Omit<JournalEnt
   return entry;
 }
 
+/** 여러 줄을 한 번에(인덱스는 한 번만 쓴다). 오래된 것부터 넣어 최신이 앞에 오게 한다. */
+export async function recordJournalEntries(env: { TIS_CACHE: RuntimeEnv["TIS_CACHE"] }, inputs: (Omit<JournalEntry, "id" | "notes"> & { notes?: JournalNotes })[]): Promise<number> {
+  if (!inputs.length) return 0;
+  const index = await readIndex(env as RuntimeEnv);
+  const sorted = [...inputs].sort((a, b) => a.time.localeCompare(b.time));
+  for (const input of sorted) {
+    const entry: JournalEntry = { ...input, id: crypto.randomUUID(), notes: input.notes ?? blankNotes() };
+    await env.TIS_CACHE.put(journalKey(entry.id), JSON.stringify(entry));
+    index.unshift(entry.id);
+  }
+  await env.TIS_CACHE.put(INDEX_KEY, JSON.stringify(index.slice(0, MAX_ENTRIES)));
+  return sorted.length;
+}
+
 export async function recordJournalEntrySafely(env: RuntimeEnv, input: Omit<JournalEntry, "id" | "notes">): Promise<void> {
   try {
     await recordJournalEntry(env, input);
