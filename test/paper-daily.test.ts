@@ -16,7 +16,7 @@ describe("scheduled job dispatch", () => {
     expect(scheduledJobs("*/15 * * * *", at("2026-11-25T03:15:00Z"))).toEqual(["trade"]);
     expect(scheduledJobs("*/15 * * * *", at("2026-11-24T22:30:00Z"))).toEqual(["trade", "analysis"]); // Tue
     expect(scheduledJobs("*/15 * * * *", at("2026-11-28T22:30:00Z"))).toEqual(["trade"]); // Sat UTC
-    expect(scheduledJobs("*/15 * * * *", at("2026-11-24T22:45:00Z"))).toEqual(["trade"]);
+    expect(scheduledJobs("*/15 * * * *", at("2026-11-24T22:45:00Z"))).toEqual(["trade", "lens-compare"]); // 매시 45분 = AI 렌즈 비교 칸(2026-12-06)
   });
   it("adds the paper daily record once a day at 09:00 KST, weekends included", () => {
     expect(scheduledJobs("*/15 * * * *", at("2026-11-26T00:00:00Z"))).toEqual(["trade", "paper-daily"]);

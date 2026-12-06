@@ -160,3 +160,45 @@ export async function lensCompare(kv: Kv, env: LensAiEnv, url: URL, withAi: bool
   const compare = await compareRuleVsAi(symbol, interval, loaded.bars, judge, { options: mode === "original" ? { htf: "none" } : {}, window, cache, maxCalls: 40, cacheTag: mode });
   return { symbol, timeframe: interval, mode, source: loaded.source, quality: loaded.quality, missing: loaded.missing, aiAvailable: Boolean(judge), compare, orderPlaced: false };
 }
+
+// ---- 비교 결과 자동 계산·공개 보기 (2026-12-06) ----
+// 읽기 키 없이 보려고: AI 호출은 크론에서만 하고(한 시간에 한 번, 오래된 프리셋만), 결과만 저장해 공개한다.
+export const COMPARE_PRESETS = [
+  { symbol: "BTCUSDT", mode: "original", from: "2026-11-01", to: "2026-11-17" },
+  { symbol: "ETHUSDT", mode: "original", from: "2026-11-01", to: "2026-11-17" },
+  { symbol: "SOLUSDT", mode: "original", from: "2026-11-01", to: "2026-11-17" },
+] as const;
+const presetKey = (p: (typeof COMPARE_PRESETS)[number]) => `lens:cmp:v1:${p.symbol}:${p.mode}:${p.from}:${p.to}`;
+const COMPARE_MAX_AGE_MS = 6 * 3600 * 1000;
+
+type StoredCompare = { at: string; result: Awaited<ReturnType<typeof lensCompare>> };
+
+/** 오래됐거나 없는(또는 AI가 덜 답한) 프리셋을 계산해 저장한다(기간이 짧아 셋업이 적으므로 한 번에 전부). 계산한 프리셋 목록 */
+export async function refreshComparePreset(kv: Kv, env: LensAiEnv, deps: Deps & { judge?: AiJudge | null } = {}): Promise<string[]> {
+  const now = deps.now ?? Date.now();
+  const done: string[] = [];
+  for (const p of COMPARE_PRESETS) {
+    const raw = await kv.get(presetKey(p)).catch(() => null);
+    let stored: StoredCompare | null = null;
+    try { stored = raw ? (JSON.parse(raw) as StoredCompare) : null; } catch { stored = null; }
+    const c = stored?.result?.compare ?? null;
+    const incomplete = !c || c.aiCapped || (stored!.result.aiAvailable && c.aiAnswered < c.setups);
+    if (stored && now - Date.parse(stored.at) < COMPARE_MAX_AGE_MS && !incomplete) continue;
+    const url = new URL(`https://tis.local/api/lens/compare?symbol=${p.symbol}&mode=${p.mode}&from=${p.from}&to=${p.to}`);
+    const result = await lensCompare(kv, env, url, true, deps);
+    await kv.put(presetKey(p), JSON.stringify({ at: new Date(now).toISOString(), result } satisfies StoredCompare));
+    done.push(`${p.symbol}:${p.mode}`);
+  }
+  return done;
+}
+
+export async function latestCompares(kv: Kv) {
+  const items = [];
+  for (const p of COMPARE_PRESETS) {
+    const raw = await kv.get(presetKey(p)).catch(() => null);
+    let stored: StoredCompare | null = null;
+    try { stored = raw ? (JSON.parse(raw) as StoredCompare) : null; } catch { stored = null; }
+    items.push({ preset: p, at: stored?.at ?? null, result: stored?.result ?? null });
+  }
+  return { items, orderPlaced: false, note: "AI 판단은 서버 크론이 한 시간에 한 번 무료 AI로 계산해 저장한 결과입니다. 참고용이며 주문하지 않습니다." };
+}

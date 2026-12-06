@@ -39,6 +39,8 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:4px 6px;b
 <input id="cf" type="date" aria-label="시작일" value="2026-11-01"><input id="ct" type="date" aria-label="종료일" value="2026-11-17">
 <select id="cm" aria-label="설정"><option value="original">원본 설정(상위 시간대 중립)</option><option value="tis">TIS 설정(일봉 바이어스)</option></select>
 <button id="cgo">비교하기</button></div>
+<div id="cmpLatest" class="note">저장된 비교 결과 불러오는 중…</div>
+<div class="note" style="margin-top:10px">직접 기간을 바꿔 비교하려면(읽기 키 필요):</div>
 <div id="cmp" class="note">원본 게시물(11월 1~17일, +9.01R)과 같은 조건으로 규칙 판단과 AI 판단의 성적을 나란히 봅니다. 처음엔 셋업마다 AI를 불러 30초쯤 걸릴 수 있어요.</div></div>
 <p class="note">참고용 분석입니다. 매수·매도 결정과 주문은 사장님이 합니다. 계산식은 TradingView 지표 "AI Agent Lens"(MIT)를 서버로 옮긴 것입니다.</p>
 </main>
@@ -98,6 +100,13 @@ function cmp(){var box=$("cmp");var k=readKey();
     var wrap=el("div");wrap.style.marginTop="8px";wrap.appendChild(t2);box.appendChild(wrap);box.appendChild(el("div","note",c.note));
   }).catch(function(e){box.textContent="";box.appendChild(el("span","err","비교하지 못했습니다: "+e.message));});}
 $("cgo").addEventListener("click",cmp);
+function sumTable(rows){var tb=el("table");var h=el("tr");["종목","판단","거래","승률","합계 R(절반)","수수료 뺀 R(절반)","합계 R(전량)"].forEach(function(x){h.appendChild(el("th",null,x));});tb.appendChild(h);
+  rows.forEach(function(r){var tr=el("tr");[r[0],r[1],r[2].halfAtT1.closed,r[2].halfAtT1.winRate==null?"-":r[2].halfAtT1.winRate+"%",r[2].halfAtT1.totalR,r[2].halfAtT1.totalNetR,r[2].indicator.totalR].forEach(function(v,i){tr.appendChild(el("td",i<2?null:"num",v==null?"-":v));});tb.appendChild(tr);});return tb;}
+function latest(){var box=$("cmpLatest");getJson("/api/lens/compare/latest").then(function(j){box.textContent="";var rows=[];var info=[];
+  (j.items||[]).forEach(function(it){var r=it.result;var c=r&&r.compare;if(!c){info.push(it.preset.symbol.replace("USDT","")+": 아직 계산 전");return;}var s=it.preset.symbol.replace("USDT","");rows.push([s,"규칙",c.rule]);if(c.ai)rows.push([s,"AI",c.ai]);info.push(s+": 셋업 "+c.setups+" · AI 답 "+c.aiAnswered+(r.aiAvailable?"":" (AI 연결 없음)")+" · "+new Date(it.at).toLocaleString("ko-KR"));});
+  box.appendChild(el("div","note","원본 조건(11월 1~17일, 원본 설정) 자동 비교 — "+info.join(" / ")));if(rows.length)box.appendChild(sumTable(rows));})
+  .catch(function(){box.textContent="저장된 비교 결과를 불러오지 못했습니다.";});}
+latest();
 load();
 </script></body></html>`;
 

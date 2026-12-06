@@ -298,3 +298,31 @@ describe("규칙 vs AI 비교", () => {
     expect(j.orderPlaced).toBe(false);
   });
 });
+
+import { COMPARE_PRESETS, latestCompares, refreshComparePreset } from "../src/lens/route.js";
+
+describe("비교 자동 계산(크론)", () => {
+  it("없는 프리셋은 계산·저장하고, 신선하면 다시 안 하며, 공개 보기로 읽힌다", async () => {
+    const kv = new MemKv();
+    const feed = (async (url: string) => {
+      const u = new URL(url);
+      const limit = Number(u.searchParams.get("limit"));
+      const endTime = Number(u.searchParams.get("endTime") ?? Infinity);
+      const all = makeBars(3200, 13, Date.UTC(2025, 9, 1)).map((b) => [Date.parse(b.date), b.open, b.high, b.low, b.close, b.volume]).filter((r) => (r[0] as number) <= endTime);
+      return new Response(JSON.stringify(all.slice(-limit)), { status: 200 });
+    }) as unknown as typeof fetch;
+    const judge = async () => ({ decision: "WAIT", confidence: 20, reasons: [], concerns: [], model: "t" }) as AiDecision;
+    const now = Date.UTC(2027, 0, 1);
+    const first = await refreshComparePreset(kv, {}, { fetchImpl: feed, now, judge });
+    expect(first).toHaveLength(COMPARE_PRESETS.length);
+    const again = await refreshComparePreset(kv, {}, { fetchImpl: feed, now: now + 3600_000, judge });
+    expect(again).toEqual([]);
+    const view = await latestCompares(kv);
+    expect(view.items.every((it) => it.result !== null)).toBe(true);
+    expect(view.orderPlaced).toBe(false);
+  });
+  it("크론: 매시 45분 칸에 lens-compare", () => {
+    expect(scheduledJobs("*/15 * * * *", Date.UTC(2026, 11, 6, 13, 45))).toContain("lens-compare");
+    expect(scheduledJobs("*/15 * * * *", Date.UTC(2026, 11, 6, 13, 30))).not.toContain("lens-compare");
+  });
+});
