@@ -3,7 +3,7 @@
 // 11-22 커밋 c5f9480에서 크론이 15분 하나로 바뀌며 07:30 분석(30 22 * * 1-5)이 멈췄던 것을 여기서 되살린다.
 import { ANALYSIS_CRON } from "../macro/panel.js";
 
-export type ScheduledJob = "trade" | "analysis" | "paper-daily" | "lens";
+export type ScheduledJob = "trade" | "analysis" | "paper-daily" | "lens" | "lens-compare";
 
 export function scheduledJobs(cron: string, scheduledTime: number): ScheduledJob[] {
   if (cron === ANALYSIS_CRON) return ["analysis"];
@@ -18,5 +18,7 @@ export function scheduledJobs(cron: string, scheduledTime: number): ScheduledJob
   if (h === 0 && m < 15) jobs.push("paper-daily");
   // AI 렌즈 모의 기록: 4시간봉이 닫히는 UTC 0·4·8·12·16·20시 칸(5분 뒤부터, 공개 시세가 확정봉을 내준 뒤)
   if (h % 4 === 0 && m >= 5 && m < 20) jobs.push("lens");
+  // AI 렌즈 규칙 vs AI 비교(무료 AI): 매시 45분 칸에 프리셋 하나씩 계산해 저장(2026-12-06)
+  if (m >= 45) jobs.push("lens-compare");
   return jobs;
 }
