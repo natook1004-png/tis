@@ -215,7 +215,72 @@ def fallback_models(api_key: str, primary: str) -> list:
     return cands[:3]
 
 
+def _call_free_openai_compat(url: str, token: str, model: str, prompt: str, json_mode: bool = False) -> str:
+    payload = {"model": model, "temperature": 0.2, "max_tokens": 4096, "messages": [{"role": "user", "content": prompt[:24000]}]}
+    if json_mode and "api.groq.com" in url:
+        payload["response_format"] = {"type": "json_object"}
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}", "User-Agent": "younghak-ai-task/1.0 (+github-actions)"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+
+
+def _call_free_cf_ai(account_id: str, token: str, prompt: str) -> str:
+    model = os.environ.get("CF_AI_MODEL", "@cf/google/gemma-4-26b-a4b-it").strip() or "@cf/google/gemma-4-26b-a4b-it"
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"messages": [{"role": "user", "content": prompt[:20000]}], "max_tokens": 2048, "temperature": 0.2}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}", "User-Agent": "younghak-ai-task/1.0 (+github-actions)"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    res = data.get("result")
+    return (res if isinstance(res, str) else str((res or {}).get("response") or "")).strip()
+
+
 def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = False) -> tuple:
+    last_err = None
+    if api_key:
+        try:
+            return _call_gemini_retry_only(api_key, model, prompt, json_mode)
+        except Exception as exc:
+            last_err = exc
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    if groq_key:
+        try:
+            txt = _call_free_openai_compat("https://api.groq.com/openai/v1/chat/completions", groq_key, "llama-3.3-70b-versatile", prompt, json_mode)
+            if txt:
+                return txt, "groq:llama-3.3-70b-versatile"
+        except Exception as exc:
+            last_err = exc
+    cf_acct = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    cf_tok = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
+    if cf_acct and cf_tok:
+        try:
+            txt = _call_free_cf_ai(cf_acct, cf_tok, prompt)
+            if txt:
+                return txt, "workers-ai:gemma-4-26b"
+        except Exception as exc:
+            last_err = exc
+    gh_tok = (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
+    if gh_tok:
+        try:
+            txt = _call_free_openai_compat("https://models.github.ai/inference/chat/completions", gh_tok, "openai/gpt-4o-mini", prompt, False)
+            if txt:
+                return txt, "github-models:gpt-4o-mini"
+        except Exception as exc:
+            last_err = exc
+    raise last_err or RuntimeError("모든 무료 AI 백업 호출 실패")
+
+
+def _call_gemini_retry_only(api_key: str, model: str, prompt: str, json_mode: bool = False) -> tuple:
     """과부하·일시 오류(429·500·503)면 같은 모델로 두 번 더(5초·15초 뒤), 그래도 안 되면 다른 무료 flash 모델로. (응답, 쓴 모델)"""
     import time
     last = None
