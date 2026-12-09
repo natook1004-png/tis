@@ -21,28 +21,37 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           set -euo pipefail
           gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | [.filename, (.patch // "")] | @json' > files.jsonl
+          # 모의투자 판정은 PR 브랜치가 아니라 기준(main) 파일로 한다 — PR이 스스로 스위치를 바꿔 통과하지 못하게
+          export BASE_FLAG="$(gh api "repos/$REPO/contents/AUTO_DEPLOY?ref=$BASE" -H 'Accept: application/vnd.github.raw' 2>/dev/null | tr -d '[:space:]' | tr 'A-Z' 'a-z' || true)"
+          export BASE_WRANGLER="$(gh api "repos/$REPO/contents/wrangler.jsonc?ref=$BASE" -H 'Accept: application/vnd.github.raw' 2>/dev/null || true)"
           node - <<'JS'
           const fs = require('fs');
           // 주문 안전 시험(trading·crypto-paper) 파일과 이 검사 파일 자체도 소유자 승인 대상(AI가 잠금을 약하게 못 고치게). 그 밖의 시험 파일은 줄 검사에서 뺀다.
-          const PATHS = [/^src\/trading\//, /^wrangler\.jsonc?$/, /^wrangler\.toml$/, /^test\/(trading|crypto-paper)[^/]*$/, /^\.github\/workflows\/owner-gate\.yml$/];
+          const PATHS = [/^src\/trading\//, /^wrangler\.jsonc?$/, /^wrangler\.toml$/, /^test\/(trading|crypto-paper)[^/]*$/, /^\.github\/workflows\/owner-gate\.yml$/,
+            /^AUTO_DEPLOY$/, /^scripts\/auto-deploy-guard\.mjs$/, /^\.github\/scripts\/gemini_pr_apply\.py$/];
           // 다른 파일이라도 바뀐 줄에 주문·위험 한도·키·스위치가 나오면 소유자 승인 대상
           const WORDS = /\b(submitOrder|placeOrder|cancelOrder|armedBroker|rejectingBroker|LIVE_TRADING_CONFIRM|TRADING_MODE|TRADING_HALT|RISK_MAX_[A-Z_]+|KIWOOM_[A-Z_]+|TIS_TRADE_KEY|TICKER_ALLOWLIST|STRATEGY_ORDER_[A-Z_]+)\b/;
+          // 모의투자 기간(main 의 TRADING_MODE=paper + AUTO_DEPLOY=on)에는 실주문 무장·실거래 확인·키 단어만 막는다 (2026-12-10). 경로 금지는 언제나 그대로.
+          const ALWAYS = /\b(armedBroker|LIVE_TRADING_CONFIRM|KIWOOM_[A-Z_]+|TIS_TRADE_KEY)\b/;
+          const paper = process.env.BASE_FLAG === 'on' && /"TRADING_MODE"\s*:\s*"paper"/.test(process.env.BASE_WRANGLER || '');
+          const wordRe = paper ? ALWAYS : WORDS;
           const hits = [];
           for (const line of fs.readFileSync('files.jsonl', 'utf8').split('\n').filter(Boolean)) {
             const [file, patch] = JSON.parse(line);
             if (PATHS.some((p) => p.test(file))) { hits.push(`${file} (주문·설정 파일)`); continue; }
             if (/^test\//.test(file)) continue;
             const changed = patch.split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
-            const word = changed.map((l) => l.match(WORDS)).find(Boolean);
+            const word = changed.map((l) => l.match(wordRe)).find(Boolean);
             if (word) hits.push(`${file} (바뀐 줄에 ${word[0]})`);
           }
           const approved = (process.env.LABELS || '').split(',').includes('owner-approved');
           const out = process.env.GITHUB_STEP_SUMMARY;
           if (!hits.length) {
-            fs.appendFileSync(out, '### 소유자 승인 불필요\n주문 경로·위험 한도·키·스위치 변경 없음.\n');
+            fs.appendFileSync(out, '### 소유자 승인 불필요\n주문 경로·위험 한도·키·스위치 변경 없음.' + (paper ? ' (모의투자 기간: 실주문 무장·키 단어만 검사)' : '') + '\n');
             console.log('owner gate: no protected change');
             process.exit(0);
           }

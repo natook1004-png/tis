@@ -29,7 +29,8 @@ BLOCKED_ALL_RE = re.compile(
 )
 # tis 추가 금지(주문 경로·위험 한도·키·스위치)
 BLOCKED_TIS_RE = re.compile(
-    r"^src/trading/|^test/trading|^test/crypto-paper|(^|/)[^/]*(risk|switch|order|kiwoom|broker)[^/]*$",
+    r"^src/trading/|^test/trading|^test/crypto-paper|^AUTO_DEPLOY$|^scripts/auto-deploy-guard\.mjs$"
+    r"|(^|/)[^/]*(risk|switch|order|kiwoom|broker)[^/]*$",
     re.I,
 )
 # tis owner-gate.yml 과 같은 단어. GITHUB_TOKEN으로 연 PR에는 owner-gate가 돌지 않으므로 여기서 먼저 거절한다.
@@ -37,6 +38,22 @@ TIS_OWNER_WORDS_RE = re.compile(
     r"\b(submitOrder|placeOrder|cancelOrder|armedBroker|rejectingBroker|LIVE_TRADING_CONFIRM|TRADING_MODE|TRADING_HALT"
     r"|RISK_MAX_[A-Z_]+|KIWOOM_[A-Z_]+|TIS_TRADE_KEY|TICKER_ALLOWLIST|STRATEGY_ORDER_[A-Z_]+)\b"
 )
+# 모의투자(paper) 기간에도 항상 막는 단어: 실주문 무장·실거래 확인·키 (2026-12-10 HANDOFF 3번)
+TIS_ALWAYS_WORDS_RE = re.compile(r"\b(armedBroker|LIVE_TRADING_CONFIRM|KIWOOM_[A-Z_]+|TIS_TRADE_KEY)\b")
+
+
+def tis_paper_mode(base_dir: str = ".") -> bool:
+    """main 기준 wrangler.jsonc TRADING_MODE=paper 이고 AUTO_DEPLOY 파일이 on 이면 모의투자 기간."""
+    try:
+        with open(os.path.join(base_dir, "AUTO_DEPLOY"), encoding="utf-8") as f:
+            flag = f.read().strip().lower()
+        with open(os.path.join(base_dir, "wrangler.jsonc"), encoding="utf-8") as f:
+            m = re.search(r'"TRADING_MODE"\s*:\s*"([^"]*)"', f.read())
+    except OSError:
+        return False
+    return flag == "on" and bool(m) and m.group(1) == "paper"
+
+
 SECRET_RE = re.compile(
     r"(sk_live_[A-Za-z0-9]{8,}|AIza[0-9A-Za-z_\-]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
     r"|xox[abp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
@@ -200,7 +217,9 @@ def parse_plan_text(text: str) -> dict:
 
 
 def check_tis_owner_words(plan: dict, base_dir: str = ".") -> None:
-    """tis: 새로 들어가거나 바뀐 줄에 주문·위험 한도·키·스위치 단어가 있으면 거절(소유자만 다루는 영역)."""
+    """tis: 새로 들어가거나 바뀐 줄에 주문·위험 한도·키·스위치 단어가 있으면 거절(소유자만 다루는 영역).
+    모의투자 기간(paper + AUTO_DEPLOY=on)에는 실주문 무장·실거래 확인·키 단어만 거절한다. 경로 금지는 그대로."""
+    words = TIS_ALWAYS_WORDS_RE if tis_paper_mode(base_dir) else TIS_OWNER_WORDS_RE
     for entry in plan["files"]:
         old = ""
         target = os.path.join(base_dir, entry["path"])
@@ -209,7 +228,7 @@ def check_tis_owner_words(plan: dict, base_dir: str = ".") -> None:
                 old = f.read()
         old_lines = set(old.splitlines())
         for line in entry["content"].splitlines():
-            if line not in old_lines and TIS_OWNER_WORDS_RE.search(line):
+            if line not in old_lines and words.search(line):
                 raise ValueError(f"tis owner-only word in changed line of {entry['path']} (소유자만 Merge하는 주문·위험 한도 영역)")
 
 
