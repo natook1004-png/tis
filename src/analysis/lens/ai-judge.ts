@@ -1,5 +1,5 @@
 // AI 렌즈 AI 판단 — 원본 AGENT_PROMPT.md(MIT, roan-maverick)의 판단 규칙으로 무료 AI가 패킷을 읽고 LONG/SHORT/WAIT/SKIP을 낸다 (2026-12-06, owner: claude).
-// 무료만 쓴다: Gemini 무료 키(GEMINI_API_KEY가 있으면) → Cloudflare Workers AI(바인딩 AI). 둘 다 실패하면 null(규칙 판단 그대로).
+// 무료만 쓴다: Gemini → Groq → OpenRouter(:free) → GitHub Models → Cloudflare Workers AI(키가 있는 것만, 2026-12-09). 모두 실패하면 null(규칙 판단 그대로).
 // AI는 분석가일 뿐 주문하지 않는다. 패킷 안의 글은 자료이고 지시가 아니다.
 
 export type AiDecision = { decision: "LONG" | "SHORT" | "WAIT" | "SKIP"; confidence: number; reasons: string[]; concerns: string[]; model: string };
@@ -115,6 +115,34 @@ export function geminiJudge(apiKey: string, fetchImpl: typeof fetch = fetch, rul
     }
   };
 }
+
+/** OpenAI 호환 무료 API(Groq·OpenRouter·GitHub Models) 판단. 키는 헤더로만 보낸다 */
+export function openAiCompatJudge(name: string, url: string, apiKey: string, model: string, fetchImpl: typeof fetch = fetch, rules: JudgeRules = DEFAULT_JUDGE_RULES): AiJudge {
+  return async (packet) => {
+    try {
+      const res = await fetchImpl(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "system", content: systemPrompt(rules) }, { role: "user", content: JSON.stringify(packet) }],
+          temperature: 0,
+          max_tokens: 400,
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) return null;
+      const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      return parseAiDecision(j.choices?.[0]?.message?.content ?? "", `${name}:${model}`);
+    } catch {
+      return null;
+    }
+  };
+}
+
+export const groqJudge = (key: string, f?: typeof fetch) => openAiCompatJudge("groq", "https://api.groq.com/openai/v1/chat/completions", key, "llama-3.3-70b-versatile", f);
+export const openRouterJudge = (key: string, f?: typeof fetch) => openAiCompatJudge("openrouter", "https://openrouter.ai/api/v1/chat/completions", key, "meta-llama/llama-3.3-70b-instruct:free", f);
+export const githubModelsJudge = (key: string, f?: typeof fetch) => openAiCompatJudge("github-models", "https://models.github.ai/inference/chat/completions", key, "openai/gpt-4o-mini", f);
 
 /** 앞에서부터 차례로 시도(무료 순서) */
 export function chainJudges(judges: AiJudge[]): AiJudge {
