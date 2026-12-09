@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import subprocess
 import urllib.error
@@ -256,6 +257,24 @@ def rr_start() -> int:
     return n
 
 
+def _json_ok(txt) -> bool:
+    """json_mode 응답이 계획 JSON 으로 읽히는지(코드 블록 표시는 벗겨서). 순환으로 다른 AI 가 깨진 JSON 을 주면 다음 AI 로."""
+    t = str(txt or "").strip()
+    t = re.sub(r"^```(?:json)?\s*|```\s*$", "", t).strip()
+    try:
+        json.loads(t)
+        return True
+    except ValueError:
+        i, j = t.find("{"), t.rfind("}")
+        if 0 <= i < j:
+            try:
+                json.loads(t[i:j + 1])
+                return True
+            except ValueError:
+                return False
+        return False
+
+
 def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = False) -> tuple:
     """무료 AI 순환: Gemini · Groq · OpenRouter · Workers AI · GitHub Models 중 시작 AI 가 쓸 때마다 한 칸씩, 실패하면 다음(한 바퀴). (응답, 쓴 모델)"""
     steps = []
@@ -281,6 +300,9 @@ def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = F
     for fn in steps[k:] + steps[:k]:
         try:
             txt, used = fn(prompt)
+            if txt and json_mode and not _json_ok(txt):
+                print(f"provider={used} status=bad-json (다음 AI)", flush=True)
+                continue
             if txt:
                 return txt, used
         except Exception as exc:
