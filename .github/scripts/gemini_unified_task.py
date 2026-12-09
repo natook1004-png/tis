@@ -245,44 +245,44 @@ def _call_free_cf_ai(account_id: str, token: str, prompt: str) -> str:
     return (res if isinstance(res, str) else str((res or {}).get("response") or "")).strip()
 
 
+_RR_CALLS = 0
+
+
+def rr_start() -> int:
+    """쓸 때마다 시작 AI 를 한 칸씩(2026-12-09 사장님 '1번 다음 2번 다음 3번 순환'). GitHub 실행 번호 + 실행 안 호출 횟수."""
+    global _RR_CALLS
+    n = int(os.environ.get("GITHUB_RUN_NUMBER", "0") or 0) + _RR_CALLS
+    _RR_CALLS += 1
+    return n
+
+
 def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = False) -> tuple:
-    last_err = None
+    """무료 AI 순환: Gemini · Groq · OpenRouter · Workers AI · GitHub Models 중 시작 AI 가 쓸 때마다 한 칸씩, 실패하면 다음(한 바퀴). (응답, 쓴 모델)"""
+    steps = []
     if api_key:
-        try:
-            return _call_gemini_retry_only(api_key, model, prompt, json_mode)
-        except Exception as exc:
-            last_err = exc
+        steps.append(lambda p: _call_gemini_retry_only(api_key, model, p, json_mode))
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
-        try:
-            txt = _call_free_openai_compat("https://api.groq.com/openai/v1/chat/completions", groq_key, "llama-3.3-70b-versatile", prompt, json_mode)
-            if txt:
-                return txt, "groq:llama-3.3-70b-versatile"
-        except Exception as exc:
-            last_err = exc
+        steps.append(lambda p: (_call_free_openai_compat("https://api.groq.com/openai/v1/chat/completions", groq_key, "llama-3.3-70b-versatile", p, json_mode), "groq:llama-3.3-70b-versatile"))
     or_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if or_key:  # OpenRouter 무료(:free) 모델만 (2026-12-09)
-        try:
-            txt = _call_free_openai_compat("https://openrouter.ai/api/v1/chat/completions", or_key, "meta-llama/llama-3.3-70b-instruct:free", prompt, False)
-            if txt:
-                return txt, "openrouter:llama-3.3-70b-instruct:free"
-        except Exception as exc:
-            last_err = exc
+    if or_key:  # OpenRouter 무료(:free) 모델만
+        steps.append(lambda p: (_call_free_openai_compat("https://openrouter.ai/api/v1/chat/completions", or_key, "meta-llama/llama-3.3-70b-instruct:free", p, False), "openrouter:llama-3.3-70b-instruct:free"))
     cf_acct = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     cf_tok = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
     if cf_acct and cf_tok:
-        try:
-            txt = _call_free_cf_ai(cf_acct, cf_tok, prompt)
-            if txt:
-                return txt, "workers-ai:gemma-4-26b"
-        except Exception as exc:
-            last_err = exc
+        steps.append(lambda p: (_call_free_cf_ai(cf_acct, cf_tok, p), "workers-ai:gemma-4-26b"))
     gh_tok = (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
     if gh_tok:
+        steps.append(lambda p: (_call_free_openai_compat("https://models.github.ai/inference/chat/completions", gh_tok, "openai/gpt-4o-mini", p, False), "github-models:gpt-4o-mini"))
+    if not steps:
+        raise RuntimeError("모든 무료 AI 키 없음")
+    k = rr_start() % len(steps)
+    last_err = None
+    for fn in steps[k:] + steps[:k]:
         try:
-            txt = _call_free_openai_compat("https://models.github.ai/inference/chat/completions", gh_tok, "openai/gpt-4o-mini", prompt, False)
+            txt, used = fn(prompt)
             if txt:
-                return txt, "github-models:gpt-4o-mini"
+                return txt, used
         except Exception as exc:
             last_err = exc
     raise last_err or RuntimeError("모든 무료 AI 백업 호출 실패")
