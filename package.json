@@ -19,6 +19,6 @@
     "@types/node": "^22.19.11",
     "typescript": "5.9.3",
     "vitest": "4.1.12",
-    "wrangler": "4.161.0"
+    "wrangler": "4.172.1"
   }
 }
