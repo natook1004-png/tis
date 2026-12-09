@@ -228,6 +228,10 @@ def providers():
         steps.append(("cloudflare", call_cloudflare))
     if (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip():
         steps.append(("github-models", call_github_models))
+    # 2026-12-09 사장님: 쓸 때마다 시작 AI 순환 — GitHub 실행 번호마다 한 칸씩, 실패하면 다음
+    if steps:
+        k = int(os.environ.get("GITHUB_RUN_NUMBER", "0") or 0) % len(steps)
+        steps = steps[k:] + steps[:k]
     return steps
 
 
