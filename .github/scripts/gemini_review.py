@@ -186,6 +186,23 @@ def call_groq(prompt):
     return chat_text(payload)
 
 
+def call_openai_compat(url, key, model, prompt):
+    payload = post_json(url, {"model": model, "messages": [{"role": "user", "content": prompt[:24000]}], "temperature": 0.2, "max_tokens": 4096},
+                        {"Authorization": f"Bearer {key}"})
+    return chat_text(payload)
+
+
+def call_openrouter(prompt):
+    """OpenRouter 무료(:free) 모델만 (2026-12-09)."""
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    return call_openai_compat("https://openrouter.ai/api/v1/chat/completions", key, "meta-llama/llama-3.3-70b-instruct:free", prompt) if key else ""
+
+
+def call_github_models(prompt):
+    key = (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
+    return call_openai_compat("https://models.github.ai/inference/chat/completions", key, "openai/gpt-4o-mini", prompt) if key else ""
+
+
 def call_cloudflare(prompt):
     account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     token = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
@@ -205,8 +222,12 @@ def providers():
         steps.append(("gemini", call_gemini))
     if os.environ.get("GROQ_API_KEY", "").strip():
         steps.append(("groq", call_groq))
+    if os.environ.get("OPENROUTER_API_KEY", "").strip():
+        steps.append(("openrouter", call_openrouter))
     if cloudflare_ready():
         steps.append(("cloudflare", call_cloudflare))
+    if (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip():
+        steps.append(("github-models", call_github_models))
     return steps
 
 

@@ -260,6 +260,14 @@ def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = F
                 return txt, "groq:llama-3.3-70b-versatile"
         except Exception as exc:
             last_err = exc
+    or_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if or_key:  # OpenRouter 무료(:free) 모델만 (2026-12-09)
+        try:
+            txt = _call_free_openai_compat("https://openrouter.ai/api/v1/chat/completions", or_key, "meta-llama/llama-3.3-70b-instruct:free", prompt, False)
+            if txt:
+                return txt, "openrouter:llama-3.3-70b-instruct:free"
+        except Exception as exc:
+            last_err = exc
     cf_acct = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     cf_tok = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
     if cf_acct and cf_tok:
