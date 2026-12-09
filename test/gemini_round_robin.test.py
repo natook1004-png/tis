@@ -10,3 +10,10 @@ g._call_free_cf_ai = lambda a, t, p: "cf"
 firsts = [g.call_gemini_retry("k", "m", "p")[1].split(":")[0] for _ in range(6)]
 assert firsts == ["gemini", "groq", "openrouter", "workers-ai", "github-models", "gemini"], firsts
 print("tis round robin ok")
+
+# 깨진 JSON(json_mode)이면 다음 AI 로
+g._RR_CALLS = 1
+g._call_free_openai_compat = lambda url, tok, model, p, j=False: "{plan: 깨짐}" if "groq" in url else '{"title":"ok"}'
+_t, _u = g.call_gemini_retry("k", "m", "p", json_mode=True)
+assert _u.startswith("openrouter"), _u
+print("bad json skip ok")
