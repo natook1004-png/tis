@@ -28,12 +28,18 @@ export type RuntimeEnv = Omit<Env, RuntimeVar | "AI"> & { [Key in RuntimeVar]: s
   KRX_API_KEY?: string;
   FRED_API_KEY?: string;
   GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  GITHUB_MODELS_TOKEN?: string;
   TIS_ARCHIVE?: R2Bucket;
   AI?: { run(model: string, input: unknown): Promise<unknown> };
 };
 
 interface EnvWithOptionalKrx extends Env {
   GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  GITHUB_MODELS_TOKEN?: string;
   KRX_API_KEY?: string;
   FRED_API_KEY?: string;
   TIS_ARCHIVE?: R2Bucket;
@@ -46,6 +52,9 @@ export function runtimeEnv(env: Env): RuntimeEnv {
     TIS_ARCHIVE: source.TIS_ARCHIVE,
     AI: (source as unknown as { AI?: RuntimeEnv["AI"] }).AI,
     GEMINI_API_KEY: source.GEMINI_API_KEY,
+    GROQ_API_KEY: source.GROQ_API_KEY,
+    OPENROUTER_API_KEY: source.OPENROUTER_API_KEY,
+    GITHUB_MODELS_TOKEN: source.GITHUB_MODELS_TOKEN,
     TIS_READ_KEY: source.TIS_READ_KEY,
     TIS_TRADE_KEY: source.TIS_TRADE_KEY,
     KIWOOM_APPKEY: source.KIWOOM_APPKEY,

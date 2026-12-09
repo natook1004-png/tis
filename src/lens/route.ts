@@ -1,6 +1,6 @@
 // AI 렌즈 읽기 API·기록 (2026-12-06, owner: claude). 공개 시세 분석이라 엘리엇과 같이 키 없이 본다(소유자 결정 2026-11-20 선례).
 // 주문하지 않는다. 기록은 모의(paper) 판단만 KV에 남긴다.
-import { chainJudges, geminiJudge, workersAiJudge, type AiDecision, type AiJudge } from "../analysis/lens/ai-judge.js";
+import { chainJudges, geminiJudge, githubModelsJudge, groqJudge, openRouterJudge, workersAiJudge, type AiDecision, type AiJudge } from "../analysis/lens/ai-judge.js";
 import { compareRuleVsAi } from "../analysis/lens/ai-backtest.js";
 import { backtestLens } from "../analysis/lens/backtest.js";
 import { decideLens, type LensSignal } from "../analysis/lens/decide.js";
@@ -159,11 +159,21 @@ export async function recordLensSignals(kv: Kv, deps: Deps = {}, symbols = LENS_
 
 // ---- 규칙 vs AI 판단 비교 (2026-12-06) ----
 
-export type LensAiEnv = { AI?: { run(model: string, input: unknown): Promise<unknown> }; GEMINI_API_KEY?: string };
+export type LensAiEnv = {
+  AI?: { run(model: string, input: unknown): Promise<unknown> };
+  GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  GITHUB_MODELS_TOKEN?: string;
+};
 
+/** 무료 AI 5단계: Gemini → Groq → OpenRouter → GitHub Models → Workers AI (키가 있는 것만) */
 export function makeLensJudge(env: LensAiEnv, fetchImpl?: typeof fetch): AiJudge | null {
   const judges: AiJudge[] = [];
   if (env.GEMINI_API_KEY) judges.push(geminiJudge(env.GEMINI_API_KEY, fetchImpl));
+  if (env.GROQ_API_KEY) judges.push(groqJudge(env.GROQ_API_KEY, fetchImpl));
+  if (env.OPENROUTER_API_KEY) judges.push(openRouterJudge(env.OPENROUTER_API_KEY, fetchImpl));
+  if (env.GITHUB_MODELS_TOKEN) judges.push(githubModelsJudge(env.GITHUB_MODELS_TOKEN, fetchImpl));
   if (env.AI) judges.push(workersAiJudge(env.AI));
   return judges.length ? chainJudges(judges) : null;
 }

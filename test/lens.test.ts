@@ -347,3 +347,30 @@ describe("비교 키 없이 — 하루 AI 한도", () => {
     expect(b.compare!.aiAsked).toBe(Math.max(0, 3 - a.compare!.aiAsked));
   });
 });
+
+describe("무료 AI 5단계 렌즈 판단 (2026-12-09)", () => {
+  it("Gemini가 막히면 Groq → OpenRouter → GitHub Models 순서로 넘어가고 키는 헤더로만 보낸다", async () => {
+    const { makeLensJudge } = await import("../src/lens/route.js");
+    const calls: string[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      calls.push(String(url));
+      if (String(url).includes("generativelanguage")) return new Response("busy", { status: 503 });
+      if (String(url).includes("groq")) return new Response("limit", { status: 429 });
+      if (String(url).includes("openrouter")) {
+        expect(String(url)).not.toContain("key");
+        expect((init.headers as Record<string, string>).authorization).toBe("Bearer or-k");
+        return Response.json({ choices: [{ message: { content: '{"decision":"WAIT","confidence":40}' } }] });
+      }
+      return new Response("x", { status: 500 });
+    }) as unknown as typeof fetch;
+    const judge = makeLensJudge({ GEMINI_API_KEY: "g", GROQ_API_KEY: "q", OPENROUTER_API_KEY: "or-k", GITHUB_MODELS_TOKEN: "gh" }, fake)!;
+    const d = await judge({});
+    expect(d?.decision).toBe("WAIT");
+    expect(d?.model).toContain("openrouter");
+    expect(calls.length).toBe(3);
+  });
+  it("키가 하나도 없고 AI 바인딩도 없으면 판단기 없음", async () => {
+    const { makeLensJudge } = await import("../src/lens/route.js");
+    expect(makeLensJudge({})).toBeNull();
+  });
+});
