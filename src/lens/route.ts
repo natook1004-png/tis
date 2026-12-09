@@ -168,14 +168,28 @@ export type LensAiEnv = {
 };
 
 /** 무료 AI 5단계: Gemini → Groq → OpenRouter → GitHub Models → Workers AI (키가 있는 것만) */
-export function makeLensJudge(env: LensAiEnv, fetchImpl?: typeof fetch): AiJudge | null {
+/** 무료 AI 순환 카운터(쓸 때마다 1 증가). KV 없으면 0 → Gemini 부터 */
+export const LENS_RR_KEY = "lens:free_ai_rr";
+export async function nextLensRR(kv?: Kv | null): Promise<number> {
+  if (!kv) return 0;
+  try { const n = parseInt((await kv.get(LENS_RR_KEY)) || "0", 10) || 0; await kv.put(LENS_RR_KEY, String(n + 1)); return n; } catch { return 0; }
+}
+export function rotateJudges<T>(list: T[], n: number): T[] {
+  if (!list.length) return [];
+  const k = ((n % list.length) + list.length) % list.length;
+  return list.slice(k).concat(list.slice(0, k));
+}
+
+// 2026-12-09 사장님: "첫 번째 Gemini 썼으면 다음엔 2번, 그다음 3번 — 한 번 쓸 때마다 순환". 시작 AI 가 실패하면 다음 AI(한 바퀴).
+export function makeLensJudge(env: LensAiEnv, fetchImpl?: typeof fetch, kv?: Kv | null): AiJudge | null {
   const judges: AiJudge[] = [];
   if (env.GEMINI_API_KEY) judges.push(geminiJudge(env.GEMINI_API_KEY, fetchImpl));
   if (env.GROQ_API_KEY) judges.push(groqJudge(env.GROQ_API_KEY, fetchImpl));
   if (env.OPENROUTER_API_KEY) judges.push(openRouterJudge(env.OPENROUTER_API_KEY, fetchImpl));
   if (env.GITHUB_MODELS_TOKEN) judges.push(githubModelsJudge(env.GITHUB_MODELS_TOKEN, fetchImpl));
   if (env.AI) judges.push(workersAiJudge(env.AI));
-  return judges.length ? chainJudges(judges) : null;
+  if (!judges.length) return null;
+  return async (packet) => chainJudges(rotateJudges(judges, await nextLensRR(kv)))(packet);
 }
 
 /** mode=original: 원본 지표 설정(4시간 차트에 상위 시간대 중립) / mode=tis: 일봉 바이어스(기본) */
@@ -187,7 +201,7 @@ export async function lensCompare(kv: Kv, env: LensAiEnv, url: URL, withAi: bool
   const window = { from: day(url.searchParams.get("from")), to: day(url.searchParams.get("to")) };
   const loaded = await loadCryptoBars(symbol, interval, 3000, withYahoo(kv, deps));
   if (loaded.bars.length < 400) return { symbol, timeframe: interval, mode, quality: "UNMEASURED", missing: loaded.missing.length ? loaded.missing : ["TOO_FEW_BARS"], compare: null, orderPlaced: false };
-  const judge = withAi ? (deps.judge !== undefined ? deps.judge : makeLensJudge(env, deps.fetchImpl)) : null;
+  const judge = withAi ? (deps.judge !== undefined ? deps.judge : makeLensJudge(env, deps.fetchImpl, kv)) : null;
   const cache = {
     get: async (k: string) => { const v = await kv.get(k).catch(() => null); try { return v ? (JSON.parse(v) as AiDecision) : null; } catch { return null; } },
     put: async (k: string, v: AiDecision) => { await kv.put(k, JSON.stringify(v), { expirationTtl: 60 * 60 * 24 * 60 }).catch(() => undefined); },

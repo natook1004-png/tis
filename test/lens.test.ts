@@ -374,3 +374,22 @@ describe("무료 AI 5단계 렌즈 판단 (2026-12-09)", () => {
     expect(makeLensJudge({})).toBeNull();
   });
 });
+
+describe("무료 AI 순환 (2026-12-09)", () => {
+  it("쓸 때마다 시작 AI 가 Gemini → Groq → OpenRouter → GitHub Models 로 한 칸씩", async () => {
+    const { makeLensJudge } = await import("../src/lens/route.js");
+    const store = new Map<string, string>();
+    const kv = { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => { store.set(k, v); } };
+    const first: string[] = [];
+    const fake = (async (url: string) => {
+      const u = String(url);
+      const name = u.includes("generativelanguage") ? "gemini" : u.includes("groq") ? "groq" : u.includes("openrouter") ? "openrouter" : "github";
+      first.push(name);
+      if (name === "gemini") return Response.json({ candidates: [{ content: { parts: [{ text: '{"decision":"WAIT","confidence":40}' }] } }] });
+      return Response.json({ choices: [{ message: { content: '{"decision":"WAIT","confidence":40}' } }] });
+    }) as unknown as typeof fetch;
+    const judge = makeLensJudge({ GEMINI_API_KEY: "g", GROQ_API_KEY: "q", OPENROUTER_API_KEY: "o", GITHUB_MODELS_TOKEN: "h" }, fake, kv)!;
+    for (let i = 0; i < 5; i++) await judge({});
+    expect(first).toEqual(["gemini", "groq", "openrouter", "github", "gemini"]);
+  });
+});
