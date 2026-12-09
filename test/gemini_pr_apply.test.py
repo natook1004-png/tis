@@ -247,4 +247,41 @@ with mock.patch.object(task, "post_github_comment", record_comment), \
     task.run_gemini_pr("key", "m", "tok", YA, 4, "문서", "오타를 고쳐 주세요", False, "[규칙]", "")
 assert any("https://example/pull/3" in body for body in posted)
 
+# 18. 모의투자 기간(paper + AUTO_DEPLOY=on): 위험 한도·주문 함수 단어는 통과, 실주문 무장·실거래 확인·키는 계속 거절, 스위치 파일 경로는 언제나 거절
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "src"))
+    with open(os.path.join(tmp, "wrangler.jsonc"), "w", encoding="utf-8") as f:
+        f.write('{ "vars": { "TRADING_MODE": "paper" } }\n')
+    with open(os.path.join(tmp, "AUTO_DEPLOY"), "w", encoding="utf-8") as f:
+        f.write("on\n")
+    assert g.tis_paper_mode(tmp)
+    for c in ["const x = env.RISK_MAX_DAILY_LOSS;", "await broker.submitOrder(o);", "const m = env.TRADING_MODE;"]:
+        g.check_tis_owner_words(g.validate_pr_plan(one("src/a.ts", c + "\n"), TIS), tmp)
+    for c in ["if (env.KIWOOM_APP_KEY) {}", "const b = armedBroker(env);", "env.LIVE_TRADING_CONFIRM", "env.TIS_TRADE_KEY"]:
+        try:
+            g.check_tis_owner_words(g.validate_pr_plan(one("src/a.ts", c + "\n"), TIS), tmp)
+            raise AssertionError("모의투자여도 거절: " + c)
+        except ValueError:
+            pass
+    for path in ["AUTO_DEPLOY", "scripts/auto-deploy-guard.mjs", "src/trading/x.ts"]:
+        try:
+            g.validate_pr_plan(one(path, "off\n"), TIS)
+            raise AssertionError("경로 거절: " + path)
+        except ValueError:
+            pass
+    # 현금 입금(AUTO_DEPLOY=off) 또는 live 면 예전처럼 모두 거절
+    with open(os.path.join(tmp, "AUTO_DEPLOY"), "w", encoding="utf-8") as f:
+        f.write("off\n")
+    assert not g.tis_paper_mode(tmp)
+    try:
+        g.check_tis_owner_words(g.validate_pr_plan(one("src/a.ts", "env.RISK_MAX_X\n"), TIS), tmp)
+        raise AssertionError("AUTO_DEPLOY=off 면 거절")
+    except ValueError:
+        pass
+    with open(os.path.join(tmp, "AUTO_DEPLOY"), "w", encoding="utf-8") as f:
+        f.write("on\n")
+    with open(os.path.join(tmp, "wrangler.jsonc"), "w", encoding="utf-8") as f:
+        f.write('{ "vars": { "TRADING_MODE": "live" } }\n')
+    assert not g.tis_paper_mode(tmp)
+
 print("gemini_pr_apply.test.py OK")
