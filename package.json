@@ -7,7 +7,8 @@
   "scripts": {
     "typecheck": "wrangler types && tsc --noEmit",
     "test": "vitest run",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "deploy:auto": "node scripts/auto-deploy-guard.mjs && wrangler deploy"
   },
   "dependencies": {
     "trading-signals": "8.4.0",
