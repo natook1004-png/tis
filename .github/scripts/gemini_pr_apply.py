@@ -236,10 +236,29 @@ def _git(args, cwd):
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
 
 
+SHRINK_MIN_LINES = 40
+SHRINK_KEEP_RATIO = 0.7
+
+
+def check_no_big_shrink(plan: dict, base_dir: str = ".") -> None:
+    """2026-12-10: #89 가 src/server.ts 를 461→229줄로 덮어써 평가·스캔이 빈 함수가 됨. 기존 파일을 30% 넘게 줄이면 PR 을 만들지 않는다(영학AI 와 같은 규칙)."""
+    root = os.path.realpath(base_dir)
+    for entry in plan["files"]:
+        target = os.path.realpath(os.path.join(root, entry["path"]))
+        if not os.path.isfile(target):
+            continue
+        with open(target, encoding="utf-8", errors="replace") as f:
+            old_n = len(f.read().splitlines())
+        new_n = len(entry["content"].splitlines())
+        if old_n >= SHRINK_MIN_LINES and new_n < old_n * SHRINK_KEEP_RATIO:
+            raise ValueError(f"existing file would shrink {old_n}→{new_n} lines: {entry['path']} (기존 내용을 잘라 덮어쓴 것으로 보여 PR을 만들지 않음. 기존 줄은 그대로 두고 필요한 부분만 추가할 것)")
+
+
 def create_pr_from_plan(plan: dict, repo_full_name: str, token: str, base_dir: str = ".", base: str = "main") -> dict:
     p = validate_pr_plan(plan, repo_full_name=repo_full_name)
     if repo_full_name.lower().endswith("/tis"):
         check_tis_owner_words(p, base_dir)
+    check_no_big_shrink(p, base_dir)
     branch = p["branch"]
     if _git(["ls-remote", "--heads", "origin", branch], base_dir).strip():
         raise ValueError(f"branch already exists: {branch}")
