@@ -246,6 +246,24 @@ def _call_free_cf_ai(account_id: str, token: str, prompt: str) -> str:
     return (res if isinstance(res, str) else str((res or {}).get("response") or "")).strip()
 
 
+def _call_cerebras(token: str, prompt: str, json_mode: bool = False) -> tuple:
+    """2026-12-10: Cerebras 무료(큰 입력 6만 자). 모델은 계정 목록 첫 번째(CEREBRAS_MODEL 이 있으면 그것)."""
+    model = os.environ.get("CEREBRAS_MODEL", "").strip()
+    hdr = {"Authorization": f"Bearer {token}", "User-Agent": "younghak-ai-task/1.0 (+github-actions)"}
+    if not model:
+        with urllib.request.urlopen(urllib.request.Request("https://api.cerebras.ai/v1/models", headers=hdr), timeout=30) as r:
+            ids = [str(m.get("id") or "") for m in (json.loads(r.read()).get("data") or []) if m.get("id")]
+        if not ids:
+            raise RuntimeError("Cerebras 모델 목록이 비어 있음")
+        model = ids[0]
+    payload = {"model": model, "temperature": 0.2, "max_tokens": 8192, "messages": [{"role": "user", "content": prompt[:60000]}]}
+    req = urllib.request.Request("https://api.cerebras.ai/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                 headers={"Content-Type": "application/json", **hdr}, method="POST")
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip(), "cerebras:" + model
+
+
 _RR_CALLS = 0
 
 
@@ -286,6 +304,9 @@ def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = F
     or_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if or_key:  # OpenRouter 무료(:free) 모델만
         steps.append(lambda p: (_call_free_openai_compat("https://openrouter.ai/api/v1/chat/completions", or_key, "meta-llama/llama-3.3-70b-instruct:free", p, False), "openrouter:llama-3.3-70b-instruct:free"))
+    cb_key = os.environ.get("CEREBRAS_API_KEY", "").strip()
+    if cb_key:
+        steps.append(lambda p: _call_cerebras(cb_key, p, json_mode))
     cf_acct = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     cf_tok = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
     if cf_acct and cf_tok:
@@ -307,6 +328,8 @@ def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = F
                 return txt, used
         except Exception as exc:
             last_err = exc
+            code = re.search(r"\b([45]\d\d)\b", str(exc))
+            print(f"provider=step status=fail reason={type(exc).__name__}{(' http=' + code.group(1)) if code else ''}", flush=True)
     raise last_err or RuntimeError("모든 무료 AI 백업 호출 실패")
 
 
