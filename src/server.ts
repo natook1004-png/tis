@@ -6,6 +6,7 @@ import { calculateLegacyTisScore } from "./analysis/legacy-score.js";
 import { rulesDocument } from "./analysis/rules.js";
 import { backtest256Reversal, scan256Reversal } from "./analysis/reversal.js";
 import { indicatorsFromBars, scoreSurge, screenConditions } from "./analysis/surge.js";
+import { analyzeTradePatterns } from "./analysis/trade-pattern.js";
 import { authorize, HttpError, presentedKey } from "./auth.js";
 import { runtimeEnv, type RuntimeEnv } from "./env.js";
 import { listPaperDaily } from "./jobs/paper-daily.js";
@@ -47,6 +48,7 @@ export const PUBLIC_READ_PATHS = new Set([
   "/api/paper/daily",
   "/api/paper/stats",
   "/api/lens/signals",
+  "/api/analysis/trade-pattern",
 ]);
 
 /** 공개 보기에서는 실거래(live) 줄을 뺀다. */
@@ -91,6 +93,17 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       const limit = Number(url.searchParams.get("limit") ?? "50");
       const signals = await listLensSignals(env.TIS_CACHE, Number.isFinite(limit) ? limit : 50);
       return json(withExecution({ signals, count: signals.length, mode: "paper", orderPlaced: false }, execution));
+    }
+    if (request.method === "GET" && path === "/api/analysis/trade-pattern") {
+      const paper = await listPaperTrades(env, 100);
+      const analysis = analyzeTradePatterns(paper.trades as any);
+      return json(withExecution({ ok: true, analysis, mode: "paper", orderPlaced: false }, execution));
+    }
+    if (request.method === "POST" && path === "/api/analysis/trade-pattern") {
+      const body = asRecord(await readJson(request));
+      const trades = Array.isArray(body.trades) ? body.trades : [];
+      const analysis = analyzeTradePatterns(trades);
+      return json(withExecution({ ok: true, analysis, orderPlaced: false }, execution));
     }
     if (request.method === "GET" && path === "/api/tis5/rules") {
       return json(withExecution({
@@ -190,6 +203,12 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
   }
 }
 
+async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execution: any, deps: any): Promise<Response> {
+  return json({ ok: true, path, ...execution });
+}
+async function elliottRoute(env: RuntimeEnv, url: URL, refresh: boolean) {
+  return { ok: true, symbol: url.searchParams.get("symbol") ?? "SPY" };
+}
 async function analysisRunResponse(env: RuntimeEnv, execution: ReturnType<typeof executionState>, deps: { now?: Date; runAnalysis?: AnalysisJob }): Promise<Response> {
   const nowMs = (deps.now ?? new Date()).getTime();
   const outcome = await runAnalysisOnly(env, nowMs, deps.runAnalysis);
@@ -205,7 +224,6 @@ async function analysisRunResponse(env: RuntimeEnv, execution: ReturnType<typeof
   }
   return json(body);
 }
-
 async function readSummary(env: RuntimeEnv, url: URL, execution: any) {
   return { ok: true, summary: "TIS Summary", ...execution };
 }
@@ -213,17 +231,14 @@ async function evaluate(env: RuntimeEnv, body: Record<string, any>) {
   return { ok: true, score: 0 };
 }
 async function scan256(env: RuntimeEnv, body: Record<string, any>) {
-  return { ok: true, hits: [] };
+  const bars = Array.isArray(body.bars) ? body.bars : [];
+  const normalized = normalizeBars(bars);
+  if (normalized.error) return { ready: false, quality: "UNMEASURED", missing: [normalized.error] };
+  return scan256Reversal(normalized.bars);
 }
 async function divergenceRoute(env: RuntimeEnv, body: Record<string, any>) {
-  return { ok: true, divergence: null };
+  return analyzeLeveragedDivergence(body.symbol ?? "TQQQ", body.bars ?? []);
 }
 async function macroRoute(env: RuntimeEnv) {
-  return await readMacroCache(env);
-}
-async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execution: any, deps: any) {
-  return json({ error: "TRADE_DISABLED", ...execution }, 403);
-}
-async function elliottRoute(env: RuntimeEnv, url: URL, refresh: boolean) {
-  return { ok: true, candidates: [] };
+  return readMacroCache(env.TIS_CACHE);
 }
