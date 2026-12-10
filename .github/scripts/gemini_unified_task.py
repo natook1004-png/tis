@@ -246,22 +246,50 @@ def _call_free_cf_ai(account_id: str, token: str, prompt: str) -> str:
     return (res if isinstance(res, str) else str((res or {}).get("response") or "")).strip()
 
 
-def _call_cerebras(token: str, prompt: str, json_mode: bool = False) -> tuple:
-    """2026-12-10: Cerebras 무료(큰 입력 6만 자). 모델은 계정 목록 첫 번째(CEREBRAS_MODEL 이 있으면 그것)."""
+def _cerebras_models(hdr: dict) -> list:
+    """모델 순서: 코드 > 큰 모델 > 기타 > 8b > 생각 모델(긴 입력에서 빈 답, 2026-12-10)."""
     model = os.environ.get("CEREBRAS_MODEL", "").strip()
+    if model:
+        return [model]
+    with urllib.request.urlopen(urllib.request.Request("https://api.cerebras.ai/v1/models", headers=hdr), timeout=30) as r:
+        ids = [str(m.get("id") or "") for m in (json.loads(r.read()).get("data") or []) if m.get("id")]
+    if not ids:
+        raise RuntimeError("Cerebras 모델 목록이 비어 있음")
+
+    def rank(i):
+        if re.search(r"gpt-oss|thinking|reason|\br1\b", i, re.I):
+            return 4
+        if re.search(r"coder", i, re.I):
+            return 0
+        if re.search(r"70b|235b|480b|32b|scout|maverick", i, re.I):
+            return 1
+        if re.search(r"8b", i, re.I):
+            return 3
+        return 2
+    return sorted(ids, key=rank)
+
+
+def _call_cerebras(token: str, prompt: str, json_mode: bool = False) -> tuple:
+    """2026-12-10: Cerebras 무료(큰 입력 6만 자). 최대 3개 모델 차례로 — 빈 답이면 다음. gpt-oss 는 reasoning_effort=low."""
     hdr = {"Authorization": f"Bearer {token}", "User-Agent": "younghak-ai-task/1.0 (+github-actions)"}
-    if not model:
-        with urllib.request.urlopen(urllib.request.Request("https://api.cerebras.ai/v1/models", headers=hdr), timeout=30) as r:
-            ids = [str(m.get("id") or "") for m in (json.loads(r.read()).get("data") or []) if m.get("id")]
-        if not ids:
-            raise RuntimeError("Cerebras 모델 목록이 비어 있음")
-        model = ids[0]
-    payload = {"model": model, "temperature": 0.2, "max_tokens": 8192, "messages": [{"role": "user", "content": prompt[:60000]}]}
-    req = urllib.request.Request("https://api.cerebras.ai/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
-                                 headers={"Content-Type": "application/json", **hdr}, method="POST")
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    return (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip(), "cerebras:" + model
+    last = None
+    for model in _cerebras_models(hdr)[:3]:
+        payload = {"model": model, "temperature": 0.2, "max_tokens": 8192, "messages": [{"role": "user", "content": prompt[:60000]}]}
+        if "gpt-oss" in model:
+            payload["reasoning_effort"] = "low"
+        req = urllib.request.Request("https://api.cerebras.ai/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                     headers={"Content-Type": "application/json", **hdr}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+            if text:
+                return text, "cerebras:" + model
+            last = RuntimeError("빈 응답")
+        except Exception as exc:
+            last = exc
+        print(f"provider=cerebras model={model} status=retry reason={type(last).__name__}", flush=True)
+    raise last or RuntimeError("Cerebras 빈 응답")
 
 
 _RR_CALLS = 0
