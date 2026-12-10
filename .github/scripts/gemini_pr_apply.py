@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 MAX_FILES = 10
 MAX_FILE_BYTES = 100_000
-BRANCH_RE = re.compile(r"^gemini/[A-Za-z0-9][A-Za-z0-9._\-/]{0,79}$")
+BRANCH_RE = re.compile(r"^(gemini|groq|openrouter|github-models|cerebras|mistral|ollama-cloud|ollama|workers-ai)/[A-Za-z0-9][A-Za-z0-9._\-/]{0,79}$")
 
 # 모든 저장소에서 금지
 BLOCKED_ALL_RE = re.compile(
