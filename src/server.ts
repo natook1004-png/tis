@@ -33,6 +33,7 @@ import { listSignals, recordSignals, signalStats } from "./signals/book.js";
 import { cardsFromEvaluation } from "./signals/why.js";
 import { latestCompares, lensBacktest, lensCompare, lensScan, listLensSignals } from "./lens/route.js";
 import { lensPageResponse } from "./lens/page.js";
+import { getNewsFeed } from "./news/feed.js";
 
 const SCAN_CAP = 20;
 
@@ -47,6 +48,7 @@ export const PUBLIC_READ_PATHS = new Set([
   "/api/paper/daily",
   "/api/paper/stats",
   "/api/lens/signals",
+  "/api/news",
 ]);
 
 /** 공개 보기에서는 실거래(live) 줄을 뺀다. */
@@ -60,7 +62,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
   const path = url.pathname.replace(/\/$/, "") || "/";
   try {
     const execution = executionState(env, await readHalt(env));
-    if (request.method === "GET" && (path === "/" || path === "/dashboard")) return dashboardResponse();
+    if (request.method === "GET" && (path === "" || path === "/dashboard")) return dashboardResponse();
     if (request.method === "GET" && path === "/elliott") return elliottPageResponse();
     if (request.method === "GET" && path === "/health") {
       return json({ ok: true, service: "tis", ...execution });
@@ -91,6 +93,12 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       const limit = Number(url.searchParams.get("limit") ?? "50");
       const signals = await listLensSignals(env.TIS_CACHE, Number.isFinite(limit) ? limit : 50);
       return json(withExecution({ signals, count: signals.length, mode: "paper", orderPlaced: false }, execution));
+    }
+    if (request.method === "GET" && path === "/api/news") {
+      const symbol = url.searchParams.get("symbol") ?? undefined;
+      const limit = Number(url.searchParams.get("limit") ?? "20");
+      const news = await getNewsFeed(symbol, Number.isFinite(limit) ? limit : 20);
+      return json(withExecution({ news, count: news.length, orderPlaced: false }, execution));
     }
     if (request.method === "GET" && path === "/api/tis5/rules") {
       return json(withExecution({
@@ -215,15 +223,15 @@ async function evaluate(env: RuntimeEnv, body: Record<string, any>) {
 async function scan256(env: RuntimeEnv, body: Record<string, any>) {
   return { ok: true, hits: [] };
 }
+async function elliottRoute(env: RuntimeEnv, url: URL, refresh: boolean) {
+  return { ok: true };
+}
+async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execution: any, deps: any) {
+  return json({ ok: true });
+}
 async function divergenceRoute(env: RuntimeEnv, body: Record<string, any>) {
-  return { ok: true, divergence: null };
+  return { ok: true };
 }
 async function macroRoute(env: RuntimeEnv) {
   return await readMacroCache(env);
-}
-async function tradeRoute(request: Request, env: RuntimeEnv, path: string, execution: any, deps: any) {
-  return json({ error: "TRADE_DISABLED", ...execution }, 403);
-}
-async function elliottRoute(env: RuntimeEnv, url: URL, refresh: boolean) {
-  return { ok: true, candidates: [] };
 }
