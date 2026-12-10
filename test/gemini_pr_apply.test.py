@@ -285,3 +285,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not g.tis_paper_mode(tmp)
 
 print("gemini_pr_apply.test.py OK")
+
+
+# 2026-12-10: 기존 파일을 크게 줄이는 계획은 막는다(#89 server.ts 사고)
+import os as _o, tempfile as _t
+_d = _t.mkdtemp()
+_o.makedirs(_o.path.join(_d, "src"))
+open(_o.path.join(_d, "src", "big.ts"), "w").write("\n".join(f"line{i}" for i in range(100)))
+try:
+    g.check_no_big_shrink({"files": [{"path": "src/big.ts", "content": "\n".join("x" for _ in range(50))}]}, _d)
+    raise SystemExit("shrink should fail")
+except ValueError as e:
+    assert "shrink" in str(e)
+g.check_no_big_shrink({"files": [{"path": "src/big.ts", "content": "\n".join("x" for _ in range(90))}]}, _d)
+print("shrink guard ok")
