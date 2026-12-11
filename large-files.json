@@ -1,0 +1,22 @@
+{
+  "_설명": "큰 파일 규칙(2026-12-11). 추적되는 소스 파일은 limit(B) 이하. 이미 큰 파일은 caps 상한까지만(새 기능은 새 모듈로). 상한을 올리려면 PR에 이유를 쓰고 Claude 검토. 시험: test/large-files.test.ts",
+  "limit": 90000,
+  "extensions": [
+    ".py",
+    ".js",
+    ".mjs",
+    ".ts",
+    ".tsx",
+    ".json",
+    ".html",
+    ".css",
+    ".gs"
+  ],
+  "exclude": [
+    "deploy/",
+    "dist/",
+    "node_modules/",
+    "package-lock.json"
+  ],
+  "caps": {}
+}
