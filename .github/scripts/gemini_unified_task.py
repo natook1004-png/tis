@@ -401,7 +401,7 @@ PR_PROMPT = (
     "규칙: 파일은 최대 10개, 각 파일은 '전체 내용'(일부 아님). 아래 [현재 파일]에 있는 파일을 고칠 때는 그 내용을 바탕으로 바꿀 부분만 바꾸세요. "
     ".github/·wrangler 설정·비밀값·키 파일은 건드리지 마세요(자동으로 거절됨). tis의 주문 경로·위험 한도는 금지. "
     "요청이 .github/ 수정이면 파일을 만들지 마세요(docs/ai-log 포함). "
-    "그 밖의 불분명한 요청이면 docs/ai-log/ 아래에 질문을 적은 md 파일 하나만 만드세요.\n\n"
+    "실제 코드·기능 구현 없이 질문·확인 요청·'구현 안 함'만 적은 문서 PR은 절대 만들지 마세요. 구현할 수 없으면 files를 빈 배열([])로 두고 중단하세요.\n\n"
 )
 PATH_IN_TEXT_RE = r"(?<![\w/.-])((?:[\w.-]+/)*[\w.-]+\.(?:md|mjs|js|ts|json|jsonl|py|html|css|yml|yaml|txt))(?![\w])"
 
@@ -556,7 +556,9 @@ def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_
         plan_blocked_as_github_edit,
         request_needs_github_edit,
         validate_pr_plan,
-    )
+    is_question_or_noop_plan,
+    QUESTION_NOOP_COMMENT,
+)
 
     if is_pr:
         post_github_comment(gh_token, repo_full_name, issue_number,
@@ -603,6 +605,10 @@ def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_
         if plan_blocked_as_github_edit(plan, issue_title, issue_body, extra):
             if not comment_contains(comments, GITHUB_LOCAL_PR_COMMENT):
                 post_github_comment(gh_token, repo_full_name, issue_number, GITHUB_LOCAL_PR_COMMENT)
+            return
+        if is_question_or_noop_plan(plan):
+            if not comment_contains(comments, QUESTION_NOOP_COMMENT):
+                post_github_comment(gh_token, repo_full_name, issue_number, QUESTION_NOOP_COMMENT)
             return
         checked = validate_pr_plan(plan, repo_full_name=repo_full_name)
         dup = find_duplicate_pr(list_recent_pulls(gh_token, repo_full_name), checked["branch"], checked["title"])
