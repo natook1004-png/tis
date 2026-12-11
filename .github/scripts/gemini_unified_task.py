@@ -292,6 +292,41 @@ def _call_cerebras(token: str, prompt: str, json_mode: bool = False) -> tuple:
     raise last or RuntimeError("Cerebras 빈 응답")
 
 
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "").strip() or "qwen/qwen3.8-27b"  # 2026-12-11: llama-3.3-70b-versatile 404(영학AI 와 같은 기본값)
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "").strip() or "meta-llama/llama-3.3-70b-instruct:free"
+
+
+def _openrouter_free_models() -> list:
+    """값이 0원인 :free 모델을 문맥 긴 순으로(정한 모델이 404 로 사라졌을 때)."""
+    req = urllib.request.Request("https://openrouter.ai/api/v1/models", headers={"User-Agent": "younghak-ai-task/1.0 (+github-actions)"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = json.loads(r.read()).get("data") or []
+    out = []
+    for m in data:
+        mid = str(m.get("id") or "")
+        pr = m.get("pricing") or {}
+        if mid.endswith(":free") and str(pr.get("prompt", "1")) in ("0", "0.0") and str(pr.get("completion", "1")) in ("0", "0.0"):
+            out.append((int(m.get("context_length") or 0), mid))
+    return [mid for _, mid in sorted(out, reverse=True)]
+
+
+def _call_openrouter(token: str, prompt: str) -> tuple:
+    """OpenRouter 무료(:free)만. 정한 모델이 404·400 이면 지금 있는 무료 모델(문맥 긴 순)로 최대 2번 더."""
+    models = [OPENROUTER_MODEL]
+    last = None
+    for attempt in range(3):
+        model = models[0]
+        try:
+            return _call_free_openai_compat("https://openrouter.ai/api/v1/chat/completions", token, model, prompt, False), "openrouter:" + model
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code not in (400, 404) or attempt == 2:
+                raise
+            models = [m for m in _openrouter_free_models() if m != model] or [model]
+            print(f"provider=openrouter model={model} status=retry http={exc.code} next={models[0]}", flush=True)
+    raise last or RuntimeError("OpenRouter 실패")
+
+
 _RR_CALLS = 0
 
 
@@ -334,31 +369,32 @@ def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = F
     """무료 AI 순환: Gemini · Groq · OpenRouter · Workers AI · GitHub Models 중 시작 AI 가 쓸 때마다 한 칸씩, 실패하면 다음(한 바퀴). (응답, 쓴 모델)"""
     steps = []
     if api_key:
-        steps.append(lambda p: _call_gemini_retry_only(api_key, model, p, json_mode))
+        steps.append(("gemini", lambda p: _call_gemini_retry_only(api_key, model, p, json_mode)))
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
-        steps.append(lambda p: (_call_free_openai_compat("https://api.groq.com/openai/v1/chat/completions", groq_key, "llama-3.3-70b-versatile", p, json_mode), "groq:llama-3.3-70b-versatile"))
+        steps.append(("groq", lambda p: (_call_free_openai_compat("https://api.groq.com/openai/v1/chat/completions", groq_key, GROQ_MODEL, p, json_mode), "groq:" + GROQ_MODEL)))
     or_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if or_key:  # OpenRouter 무료(:free) 모델만
-        steps.append(lambda p: (_call_free_openai_compat("https://openrouter.ai/api/v1/chat/completions", or_key, "meta-llama/llama-3.3-70b-instruct:free", p, False), "openrouter:llama-3.3-70b-instruct:free"))
+        steps.append(("openrouter", lambda p: _call_openrouter(or_key, p)))
     cb_key = os.environ.get("CEREBRAS_API_KEY", "").strip()
     if cb_key:
-        steps.append(lambda p: _call_cerebras(cb_key, p, json_mode))
+        steps.append(("cerebras", lambda p: _call_cerebras(cb_key, p, json_mode)))
     cf_acct = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     cf_tok = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
     if cf_acct and cf_tok:
-        steps.append(lambda p: (_call_free_cf_ai(cf_acct, cf_tok, p), "workers-ai:gemma-4-26b"))
+        steps.append(("workers-ai", lambda p: (_call_free_cf_ai(cf_acct, cf_tok, p), "workers-ai:gemma-4-26b")))
     gh_tok = (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
     if gh_tok:
-        steps.append(lambda p: (_call_free_openai_compat("https://models.github.ai/inference/chat/completions", gh_tok, "openai/gpt-4o-mini", p, False), "github-models:gpt-4o-mini"))
+        steps.append(("github-models", lambda p: (_call_free_openai_compat("https://models.github.ai/inference/chat/completions", gh_tok, "openai/gpt-4o-mini", p, False), "github-models:gpt-4o-mini")))
     if not steps:
         raise RuntimeError("모든 무료 AI 키 없음")
     k = rr_start() % len(steps)
     last_err = None
-    for fn in steps[k:] + steps[:k]:
+    for name, fn in steps[k:] + steps[:k]:  # 2026-12-11: 실패 줄에 AI 이름(예전엔 provider=step 으로 가려짐)
         try:
             txt, used = fn(prompt)
             if txt and json_mode and not _json_ok(txt):
+                last_err = RuntimeError(f"{used}: 계획 JSON 형식 아님")  # 마지막 실패 사유가 앞 AI 의 404 로 가려지지 않게
                 print(f"provider={used} status=bad-json (다음 AI)", flush=True)
                 continue
             if txt:
@@ -366,7 +402,7 @@ def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = F
         except Exception as exc:
             last_err = exc
             code = re.search(r"\b([45]\d\d)\b", str(exc))
-            print(f"provider=step status=fail reason={type(exc).__name__}{(' http=' + code.group(1)) if code else ''}", flush=True)
+            print(f"provider={name} status=fail reason={type(exc).__name__}{(' http=' + code.group(1)) if code else ''}", flush=True)
     raise last_err or RuntimeError("모든 무료 AI 백업 호출 실패")
 
 
