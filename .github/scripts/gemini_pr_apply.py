@@ -165,6 +165,22 @@ def normalize_path(raw: str) -> str:
     return norm
 
 
+NOOP_QUESTION_TITLE_RE = re.compile(
+    r"^\s*(질문\s*:|구현\s*안\s*함\s*:)|(\(\s*구현\s*안\s*함\s*\)|구현\s*전\s*(확인|질문)|확인\s*질문|전체\s*내용\s*확인|시험\s*구조\s*확인\s*필요)",
+    re.I,
+)
+NOOP_BRANCH_RE = re.compile(r"-(question|clarification|skip)$", re.I)
+QUESTION_NOOP_COMMENT = "구현 코드 없이 질문·미구현 안내만 담은 PR 계획이라 생성을 중단합니다. 필요한 파일 경로나 스펙을 이슈 본문에 보강한 뒤 다시 실행해 주세요."
+
+
+def is_question_or_noop_plan(plan: dict) -> bool:
+    if not isinstance(plan, dict):
+        return False
+    title = str(plan.get("title") or "").strip()
+    branch = str(plan.get("branch") or "").strip()
+    return bool(NOOP_QUESTION_TITLE_RE.search(title) or NOOP_BRANCH_RE.search(branch))
+
+
 def validate_pr_plan(plan: dict, repo_full_name: str = "") -> dict:
     """계획을 검사하고 정리된 사본을 돌려준다. 문제가 있으면 ValueError."""
     if not isinstance(plan, dict):
