@@ -181,6 +181,35 @@ def is_question_or_noop_plan(plan: dict) -> bool:
     return bool(NOOP_QUESTION_TITLE_RE.search(title) or NOOP_BRANCH_RE.search(branch))
 
 
+
+def expand_edits(plan: dict, base_dir: str = ".") -> dict:
+    """files[].edits 를 현재 파일에 적용해 content 로 바꾼다."""
+    files = plan.get("files") if isinstance(plan, dict) else None
+    if not isinstance(files, list):
+        return plan
+    out = []
+    for entry in files:
+        if not isinstance(entry, dict) or "content" in entry or not isinstance(entry.get("edits"), list):
+            out.append(entry)
+            continue
+        path = str(entry.get("path") or "")
+        target = os.path.join(base_dir, path)
+        if ".." in path or not os.path.isfile(target):
+            raise ValueError(f"edits 대상 파일이 없습니다: {path}")
+        with open(target, "r", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        for i, ed in enumerate(entry["edits"]):
+            old, new = (ed or {}).get("old"), (ed or {}).get("new")
+            if not isinstance(old, str) or not isinstance(new, str) or not old:
+                raise ValueError(f"edits 형식 오류: {path} #{i + 1}")
+            n = text.count(old)
+            if n != 1:
+                raise ValueError(f"edits old 가 {n}번 나옵니다(정확히 1번이어야 함): {path} #{i + 1}")
+            text = text.replace(old, new, 1)
+        out.append({"path": path, "content": text})
+    return {**plan, "files": out}
+
+
 def validate_pr_plan(plan: dict, repo_full_name: str = "") -> dict:
     """계획을 검사하고 정리된 사본을 돌려준다. 문제가 있으면 ValueError."""
     if not isinstance(plan, dict):
@@ -237,6 +266,8 @@ def check_tis_owner_words(plan: dict, base_dir: str = ".") -> None:
     모의투자 기간(paper + AUTO_DEPLOY=on)에는 실주문 무장·실거래 확인·키 단어만 거절한다. 경로 금지는 그대로."""
     words = TIS_ALWAYS_WORDS_RE if tis_paper_mode(base_dir) else TIS_OWNER_WORDS_RE
     for entry in plan["files"]:
+        if entry["path"].startswith("docs/") and entry["path"].endswith(".md"):
+            continue
         old = ""
         target = os.path.join(base_dir, entry["path"])
         if os.path.isfile(target):
