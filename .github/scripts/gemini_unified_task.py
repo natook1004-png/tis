@@ -397,7 +397,7 @@ PR_PROMPT = (
     "명령: /gemini-pr\n"
     "이슈 요청을 실제 파일 변경으로 만드세요. 결과는 아래 형식의 JSON 하나만 출력합니다(설명 문장 금지).\n"
     '{"branch":"gemini/<짧은-영문-이름>","title":"<PR 제목>","body":"owner: gemini\\n\\n<무엇·왜·시험 방법·위험>",'
-    '"files":[{"path":"<저장소 기준 경로>","content":"<파일 전체 내용>"}]}\n'
+    '"files":[{"path":"<저장소 기준 경로>","content":"<파일 전체 내용>"} 또는 {"path":"<기존 파일 경로>","edits":[{"old":"<파일에 정확히 한 번 나오는 기존 문자열>","new":"<바꿀 문자열>"}]}]}\n'
     "규칙: 파일은 최대 10개, 각 파일은 '전체 내용'(일부 아님). 아래 [현재 파일]에 있는 파일을 고칠 때는 그 내용을 바탕으로 바꿀 부분만 바꾸세요. "
     ".github/·wrangler 설정·비밀값·키 파일은 건드리지 마세요(자동으로 거절됨). tis의 주문 경로·위험 한도는 금지. "
     "요청이 .github/ 수정이면 파일을 만들지 마세요(docs/ai-log 포함). "
@@ -548,6 +548,7 @@ def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from gemini_pr_apply import (
+        expand_edits,
         GITHUB_LOCAL_PR_COMMENT,
         create_pr_from_plan,
         duplicate_comment,
@@ -610,7 +611,7 @@ def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_
             if not comment_contains(comments, QUESTION_NOOP_COMMENT):
                 post_github_comment(gh_token, repo_full_name, issue_number, QUESTION_NOOP_COMMENT)
             return
-        checked = validate_pr_plan(plan, repo_full_name=repo_full_name)
+        checked = validate_pr_plan(expand_edits(plan), repo_full_name=repo_full_name)
         dup = find_duplicate_pr(list_recent_pulls(gh_token, repo_full_name), checked["branch"], checked["title"])
         if dup is not None:
             if not comment_contains(comments, "같은 작업의 PR #"):
