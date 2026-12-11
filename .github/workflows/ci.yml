@@ -22,3 +22,14 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Trigger HQ immediate sweep on CI success
+        if: success()
+        env:
+          DRAFTS_SWEEP_SECRET: ${{ secrets.DRAFTS_SWEEP_SECRET }}
+        run: |
+          if [ -n "$DRAFTS_SWEEP_SECRET" ]; then
+            curl -fsS -X POST "https://younghak-ai.map2017-eea.workers.dev/api/drafts/sweep" \
+              -H "x-sweep-secret: $DRAFTS_SWEEP_SECRET" \
+              -H "content-type: application/json" \
+              -d '{"source":"github-actions-ci","repo":"tis"}' || echo "::warning::HQ immediate sweep failed"
+          fi
