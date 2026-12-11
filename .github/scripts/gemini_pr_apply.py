@@ -189,7 +189,7 @@ def expand_edits(plan: dict, base_dir: str = ".") -> dict:
         return plan
     out = []
     for entry in files:
-        if not isinstance(entry, dict) or "content" in entry or not isinstance(entry.get("edits"), list):
+        if not isinstance(entry, dict) or (isinstance(entry.get("content"), str) and bool(entry.get("content"))) or not isinstance(entry.get("edits"), list):
             out.append(entry)
             continue
         path = str(entry.get("path") or "")
