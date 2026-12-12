@@ -161,3 +161,20 @@ function emptyLegacy() {
   };
 }
 
+export { createSession, validateSession, recordSessionError, getSessionErrorLogs } from "./analysis-session-log.js";
+import { createSession as makeSession, recordSessionError as logErr } from "./analysis-session-log.js";
+
+export async function sessionRoute(body: Record<string, unknown>) {
+  const userId = String(body.userId ?? "anonymous");
+  const session = makeSession(userId);
+  return { ok: true, session, orderPlaced: false as const };
+}
+
+export async function logErrorRoute(body: Record<string, unknown>) {
+  const message = String(body.message ?? "Unknown error");
+  const sessionId = body.sessionId ? String(body.sessionId) : undefined;
+  const path = body.path ? String(body.path) : undefined;
+  const log = logErr(message, { sessionId, path });
+  return { ok: true, log, orderPlaced: false as const };
+}
+
