@@ -583,6 +583,24 @@ def main() -> None:
     post_github_comment(gh_token, repo_full_name, issue_number, reply)
 
 
+def lift_top_level_edits(plan):
+    """계획 맨 바깥에 edits:[{path,old,new}] 만 오고 files 가 비면 files:[{path,edits}] 로 옮긴다. (2026-12-12)"""
+    if not isinstance(plan, dict) or plan.get("files") or not isinstance(plan.get("edits"), list):
+        return plan
+    by_path = {}
+    for ed in plan["edits"]:
+        if isinstance(ed, dict) and ed.get("path"):
+            by_path.setdefault(str(ed["path"]), []).append({"old": ed.get("old"), "new": ed.get("new")})
+    if not by_path:
+        return plan
+    out = {k: v for k, v in plan.items() if k != "edits"}
+    out["files"] = [{"path": path, "edits": eds} for path, eds in by_path.items()]
+    return out
+
+
+NO_FILES_PREFIX = "구현 안 함: "
+
+
 def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_title, issue_body, is_pr, guides_block, extra) -> None:
     """/gemini-pr: 이슈 요청 → Gemini 계획(JSON) → 검사 → gemini/* 브랜치·PR. Merge는 하지 않는다.
 
@@ -650,6 +668,7 @@ def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_
             _br = str(plan.get('branch') or '')
             if _pfx != 'gemini' and _br.startswith('gemini/'):
                 plan['branch'] = _pfx + '/' + _br[len('gemini/'):]
+        plan = lift_top_level_edits(plan)
         if plan_blocked_as_github_edit(plan, issue_title, issue_body, extra):
             if not comment_contains(comments, GITHUB_LOCAL_PR_COMMENT):
                 post_github_comment(gh_token, repo_full_name, issue_number, GITHUB_LOCAL_PR_COMMENT)
@@ -658,13 +677,18 @@ def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_
             if not comment_contains(comments, QUESTION_NOOP_COMMENT):
                 post_github_comment(gh_token, repo_full_name, issue_number, QUESTION_NOOP_COMMENT)
             return
-        checked = validate_pr_plan(expand_edits(plan), repo_full_name=repo_full_name)
+        if not (plan.get("files") or []):  # 바꿀 파일이 없으면 PR 대신 안내 (files must be a non-empty list 방지)
+            note = str(plan.get("summary") or plan.get("title") or "").strip()[:300]
+            post_github_comment(gh_token, repo_full_name, issue_number, NO_FILES_PREFIX + (note or "바꿀 파일이 없는 계획"))
+            return
+        plan = expand_edits(plan)  # edits 를 content 로 펼친 계획으로 PR 을 만든다 (content must be text 방지)
+        checked = validate_pr_plan(plan, repo_full_name=repo_full_name)
         dup = find_duplicate_pr(list_recent_pulls(gh_token, repo_full_name), checked["branch"], checked["title"])
         if dup is not None:
             if not comment_contains(comments, "같은 작업의 PR #"):
                 post_github_comment(gh_token, repo_full_name, issue_number, duplicate_comment(dup.get("number")))
             return
-        _lf_check(expand_edits(plan))  # 90 KB 넘는 파일을 더 키우면 PR 안 만듦
+        _lf_check(plan)  # 90 KB 넘는 파일을 더 키우면 PR 안 만듦
         pr = create_pr_from_plan(plan, repo_full_name, gh_token)
         files = ", ".join(f.get("path", "") for f in (plan.get("files") or [])[:10])
         reply = (
