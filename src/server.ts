@@ -30,6 +30,7 @@ import {
   divergenceRoute,
   elliottRoute,
   evaluate,
+  journalSyncRoute,
   macroRoute,
   readSummary,
   scan256,
@@ -181,6 +182,9 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       const limit = Number(url.searchParams.get("limit") ?? "50");
       const rows = publicRows(journalView(await listJournal(env, Number.isFinite(limit) ? Math.min(limit, 200) : 50), parseMarks(url.searchParams.get("marks"))), publicView);
       return json(withExecution({ trades: rows, orderPlaced: false }, execution));
+    }
+    if (request.method === "POST" && path === "/api/journal/sync") {
+      return json(withExecution(await journalSyncRoute(env, asRecord(await readJson(request))), execution));
     }
     const noteMatch = path.match(/^\/api\/journal\/([^/]+)\/note$/);
     if (request.method === "POST" && noteMatch?.[1]) {

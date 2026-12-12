@@ -11,6 +11,7 @@ import { loadDailyBars } from "./market/router.js";
 import { recordSignals } from "./signals/book.js";
 import { cardsFromEvaluation } from "./signals/why.js";
 import { divergenceAutoTradeEnabled, executionState } from "./trading/mode.js";
+import { autoSyncJournalRoute } from "./analysis-journal-sync.js";
 
 const SCAN_CAP = 20;
 const ELLIOTT_CHART_BARS = 520;
@@ -150,6 +151,10 @@ export async function macroRoute(env: RuntimeEnv) {
   const cached = await readMacroCache(env);
   if (cached) return cached;
   return refreshMacroCache(env, fetch);
+}
+
+export async function journalSyncRoute(env: RuntimeEnv, body: Record<string, unknown>) {
+  return autoSyncJournalRoute(env, body);
 }
 
 function emptyLegacy() {
