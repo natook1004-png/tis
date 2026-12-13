@@ -14,6 +14,7 @@ import { createKiwoomBroker } from "./trading/kiwoom.js";
 import { createCryptoPaperBroker, routeCryptoPaper } from "./trading/crypto-paper.js";
 import { marketOfSymbol } from "./trading/hours.js";
 import { divergenceAutoTradeEnabled, executionState } from "./trading/mode.js";
+import { autoSync } from "./auto-sync.js";
 import { listAudit, readHalt } from "./trading/store.js";
 import { runAutoTrade } from "./trading/strategy.js";
 import { setKillSwitch, submitOrder, type OrderRequest } from "./trading/service.js";
@@ -112,6 +113,10 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       }, execution));
     }
     if (request.method === "GET" && path === "/api/summary") return json(await readSummary(env, url, execution));
+    if (request.method === "POST" && path === "/api/auto-sync") {
+      await authorize(request, rawEnv, "trade");
+      return json(withExecution(await autoSync(env, asRecord(await readJson(request))), execution));
+    }
     if (request.method === "POST" && path === "/api/tis5/evaluate") return json(withExecution(await evaluate(env, asRecord(await readJson(request))), execution));
     if (request.method === "POST" && path === "/api/tis5/portfolio/exposure") {
       const body = asRecord(await readJson(request));
