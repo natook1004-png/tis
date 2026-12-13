@@ -121,6 +121,47 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     }
     if (request.method === "POST" && path === "/api/scan/256") return json(withExecution(await scan256(env, asRecord(await readJson(request))), execution));
     if (request.method === "POST" && path === "/api/scan/256/backtest") {
+        // existing backtest logic retained for legacy endpoint
+        const body = asRecord(await readJson(request));
+        const normalized = normalizeBars(body.bars ?? []);
+        if (normalized.error) return json(withExecution({ ready: false, quality: "UNMEASURED", missing: [normalized.error] }, execution));
+        const backtest = backtest256Reversal(normalized.bars.slice(0, 800), { splitAdjusted: body.splitAdjusted === true });
+        if (body.recordJournal === true) {
+          const ticker = String(body.symbol ?? body.ticker ?? "").toUpperCase();
+          for (const hit of backtest.hits) {
+            const exitPrice = hit.forwardPct === null || !(hit.close > 0) ? null : hit.close * (1 + hit.forwardPct / 100);
+            await recordJournalEntrySafely(env, {
+              ticker: ticker || "BACKTEST",
+              side: "buy",
+              quantity: 1,
+              price: hit.close,
+              time: `${hit.date}T00:00:00.000Z`,
+              mode: "backtest",
+              status: "intent",
+              signalId: null,
+              whySummaryKo: hit.signal,
+              strategy: hit.signal,
+              orderId: null,
+              fillPrice: null,
+              fillQuantity: null,
+              fillTime: null,
+              exitPrice,
+            });
+          }
+        }
+        return json(withExecution({ ...backtest, orderPlaced: false }, execution));
+      }
+      if (request.method === "POST" && path === "/api/backtest/run") {
+        const body = asRecord(await readJson(request));
+        const { runBacktest } = await import("./analysis/backtest.js");
+        const result = await runBacktest({
+          bars: body.bars,
+          splitAdjusted: body.splitAdjusted === true,
+          recordJournal: body.recordJournal === true,
+          ticker: body.ticker,
+        });
+        return json(withExecution({ backtest: result.backtest, journalRecorded: result.journalRecorded, orderPlaced: false }, execution));
+      }
       const body = asRecord(await readJson(request));
       const normalized = normalizeBars(body.bars ?? []);
       if (normalized.error) return json(withExecution({ ready: false, quality: "UNMEASURED", missing: [normalized.error] }, execution));
