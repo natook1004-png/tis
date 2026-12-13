@@ -152,6 +152,15 @@ export async function macroRoute(env: RuntimeEnv) {
   return refreshMacroCache(env, fetch);
 }
 
+export async function stressTestRoute(body: Record<string, unknown>) {
+  const initialValue = typeof body.initialValue === "number" ? body.initialValue : undefined;
+  const holdings = Array.isArray(body.holdings) ? (body.holdings as import("./analysis/stress-test.js").PortfolioStressTestInput["holdings"]) : [];
+  const simulations = typeof body.simulations === "number" ? body.simulations : undefined;
+  const { runPortfolioStressTest } = await import("./analysis/stress-test.js");
+  const result = runPortfolioStressTest({ initialValue, holdings, simulations });
+  return { ...result, orderPlaced: false as const };
+}
+
 export { journalAutoRoute } from "./analysis-journal.js";
 
 function emptyLegacy() {

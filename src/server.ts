@@ -35,6 +35,7 @@ import {
   macroRoute,
   readSummary,
   scan256,
+  stressTestRoute,
 } from "./analysis-routes.js";
 
 /** 키 없이 보는 GET 경로. 모두 읽기 전용이며 주문·저장을 하지 않는다. */
@@ -118,6 +119,9 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       const holdings = Array.isArray(body.holdings) ? (body.holdings as HoldingInput[]) : [];
       const expected = typeof body.expectedHoldings === "number" ? body.expectedHoldings : undefined;
       return json(withExecution(aggregateUnderlyingExposure(holdings, expected === undefined ? {} : { expectedHoldings: expected }), execution));
+    }
+    if (request.method === "POST" && path === "/api/tis5/portfolio/stress-test") {
+      return json(withExecution(await stressTestRoute(asRecord(await readJson(request))), execution));
     }
     if (request.method === "POST" && path === "/api/scan/256") return json(withExecution(await scan256(env, asRecord(await readJson(request))), execution));
     if (request.method === "POST" && path === "/api/scan/256/backtest") {
