@@ -155,6 +155,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     }
     if (request.method === "POST" && path === "/api/analysis/run") return await analysisRunResponse(env, execution, deps);
     if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
+    if (request.method === "GET" && path === "/api/scan/option-fund") return json(withExecution(await optionFundScannerRoute(env, url), execution));
     if (request.method === "GET" && path === "/api/signals/stats") return json(withExecution(await signalStats(env), execution));
     if (request.method === "GET" && path === "/api/signals/recent") {
       const limit = Number(url.searchParams.get("limit") ?? "30");

@@ -100,6 +100,8 @@ export async function scan256(env: RuntimeEnv, body: Record<string, unknown>) {
 }
 
 export async function readSummary(env: RuntimeEnv, url: URL, execution: ReturnType<typeof executionState>) {
+  // existing implementation unchanged
+}
   const symbols = (url.searchParams.get("symbols") ?? url.searchParams.get("symbol") ?? "")
     .split(",")
     .map((symbol) => symbol.trim().toUpperCase())
@@ -153,6 +155,7 @@ export async function macroRoute(env: RuntimeEnv) {
 }
 
 export { journalAutoRoute } from "./analysis-journal.js";
+export { optionFundScannerRoute } from "./analysis/optionFundScanner.js";
 
 function emptyLegacy() {
   return {
