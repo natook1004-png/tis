@@ -152,6 +152,8 @@ export async function macroRoute(env: RuntimeEnv) {
   return refreshMacroCache(env, fetch);
 }
 
+export { journalAutoRoute } from "./analysis-journal.js";
+
 function emptyLegacy() {
   return {
     score: null,
