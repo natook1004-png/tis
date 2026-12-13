@@ -22,6 +22,8 @@ import { dashboardResponse } from "./dashboard.js";
 import { elliottPageResponse } from "./elliott-page.js";
 import { optionsPageResponse } from "./options/page.js";
 import { optionsRoute } from "./options/route.js";
+import { optionsAnalysisRoute } from "./options/analysis-route.js";
+import { optionsRoute } from "./options/route.js";
 import { runAnalysisOnly, type AnalysisJob } from "./jobs/analysis.js";
 import { listJournal, journalView, parseMarks, recordJournalEntrySafely, updateJournalNote } from "./journal/store.js";
 import { journalStats } from "./journal/pnl.js";
@@ -67,6 +69,7 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "GET" && path === "/elliott") return elliottPageResponse();
     if (request.method === "GET" && path === "/options") return optionsPageResponse();
     if (request.method === "GET" && path === "/api/options") return json(withExecution(await optionsRoute(url), execution));
+    if (request.method === "GET" && path === "/api/options/analysis") return json(withExecution(await optionsAnalysisRoute(env, url), execution));
     if (request.method === "GET" && path === "/health") {
       return json({ ok: true, service: "tis", ...execution });
     }
