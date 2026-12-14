@@ -687,6 +687,23 @@ def run_gemini_pr(api_key, model, gh_token, repo_full_name, issue_number, issue_
                 post_github_comment(gh_token, repo_full_name, issue_number, duplicate_comment(dup.get("number")))
             return
         _lf_check(plan)  # 90 KB 넘는 파일을 더 키우면 PR 안 만듦
+        vcmd = os.environ.get("VERIFY_CMD", "").strip()
+        if vcmd:
+            import subprocess
+            try:
+                for item in (plan.get("files") or []):
+                    fp = item.get("path", "")
+                    if fp:
+                        os.makedirs(os.path.dirname(fp) or ".", exist_ok=True)
+                        with open(fp, "w", encoding="utf-8") as wf_out:
+                            wf_out.write(item.get("content", ""))
+                vr = subprocess.run(vcmd, shell=True, capture_output=True, text=True, timeout=240)
+                if vr.returncode != 0:
+                    tail = ((vr.stdout or "") + "\n" + (vr.stderr or "")).strip()[-600:]
+                    raise RuntimeError(f"자체 검증 실패(PR 안 만듦) - `{vcmd}`: {tail}")
+            finally:
+                subprocess.run(["git", "checkout", "--", "."], check=False)
+                subprocess.run(["git", "clean", "-fd"], check=False)
         pr = create_pr_from_plan(plan, repo_full_name, gh_token)
         files = ", ".join(f.get("path", "") for f in (plan.get("files") or [])[:10])
         reply = (
