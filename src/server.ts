@@ -20,6 +20,7 @@ import { setKillSwitch, submitOrder, type OrderRequest } from "./trading/service
 import type { Broker, OrderSide, OrderType } from "./trading/types.js";
 import { dashboardResponse } from "./dashboard.js";
 import { elliottPageResponse } from "./elliott-page.js";
+import { getStrategyInfo } from "./research/strategy.js";
 import { optionsPageResponse } from "./options/page.js";
 import { optionsRoute } from "./options/route.js";
 import { runAnalysisOnly, type AnalysisJob } from "./jobs/analysis.js";
@@ -159,6 +160,9 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     }
     if (request.method === "POST" && path === "/api/analysis/run") return await analysisRunResponse(env, execution, deps);
     if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
+    if (request.method === "GET" && path === "/api/research/strategy") {
+      return json(withExecution(getStrategyInfo(), execution));
+    }
     if (request.method === "GET" && path === "/api/signals/stats") return json(withExecution(await signalStats(env), execution));
     if (request.method === "GET" && path === "/api/signals/recent") {
       const limit = Number(url.searchParams.get("limit") ?? "30");
