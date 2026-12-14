@@ -232,6 +232,17 @@ npm run typecheck
 
 CI는 pull request와 `main`에서 타입체크와 테스트를 돌립니다. 테스트의 브로커는 가짜이며 키움에 접속하지 않습니다.
 
+## 공개 저장소 보안 (2026-12-14 공개 전환)
+
+이 저장소는 공개입니다. 코드·문서·이슈·PR 댓글·Actions 로그를 누구나 볼 수 있습니다.
+
+- 키움 앱 키·시크릿 키·계좌번호·`TIS_READ_KEY`·`TIS_TRADE_KEY`·`LIVE_TRADING_CONFIRM` 같은 값은 **Cloudflare Worker Secret으로만** 넣습니다(`npx wrangler secret put …`, 값은 소유자가 직접 입력). 코드·문서·`wrangler.jsonc` vars·이슈·PR 본문·댓글에 값을 쓰지 않습니다.
+- 실제 거래 연동을 켤 때도 같습니다. 주문 코드는 Secret으로 들어온 값만 읽고, 저장소에 기본값이나 예시 실값을 두지 않습니다. 시험의 계좌번호는 가짜 값(`1234567890`)만 씁니다.
+- 로컬 값은 `.dev.vars`(git 제외)에만 둡니다.
+- 이슈·PR에 붙는 실패 로그 요약은 비밀값을 가린 뒤 붙지만, 로그 원문을 이슈에 붙여넣지 않습니다.
+- GitHub Secret scanning·Push protection을 켜 둡니다(설정 → Code security).
+- 셀프 호스티드 러너는 쓰지 않습니다. 공개 저장소의 워크플로는 GitHub 표준 러너(`ubuntu-latest`)에서만 돕니다.
+
 ## 라이선스
 
 이 저장소의 소스 라이선스는 아직 정하지 않았습니다. 의존성:
