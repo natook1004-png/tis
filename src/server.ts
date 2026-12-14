@@ -30,6 +30,7 @@ import { listSignals, signalStats } from "./signals/book.js";
 import { latestCompares, lensBacktest, lensCompare, lensScan, listLensSignals } from "./lens/route.js";
 import { lensPageResponse } from "./lens/page.js";
 import { marketForecastRoute } from "./analysis-forecast-route.js";
+import { portfolioDeltaRoute } from "./analysis-delta-report.js";
 import {
   divergenceRoute,
   elliottRoute,
@@ -53,6 +54,7 @@ export const PUBLIC_READ_PATHS = new Set([
   "/api/lens/signals",
   "/api/options",
   "/api/market-forecast",
+  "/api/portfolio/delta",
 ]);
 
 /** 공개 보기에서는 실거래(live) 줄을 뺀다. */
@@ -163,6 +165,10 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "POST" && path === "/api/analysis/run") return await analysisRunResponse(env, execution, deps);
     if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
     if (request.method === "GET" && path === "/api/market-forecast") return json(withExecution(await marketForecastRoute(env, url), execution));
+    if (path === "/api/portfolio/delta") {
+      const body = request.method === "POST" ? asRecord(await readJson(request)) : { symbols: (url.searchParams.get("symbols") ?? "").split(",").map((s) => s.trim()).filter(Boolean) };
+      return json(withExecution(await portfolioDeltaRoute(body, env), execution));
+    }
     if (request.method === "GET" && path === "/api/research/strategy") {
       return json(withExecution(getStrategyInfo(), execution));
     }
