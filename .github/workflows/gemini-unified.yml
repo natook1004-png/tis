@@ -20,7 +20,6 @@ permissions:
   contents: read
   issues: write
   pull-requests: write
-  models: read
 
 concurrency:
   group: gemini-unified-${{ github.event.issue.number || inputs.issue_number }}
@@ -89,7 +88,6 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-      models: read
     steps:
       - name: Checkout main
         uses: actions/checkout@v4

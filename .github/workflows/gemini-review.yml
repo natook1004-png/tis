@@ -16,7 +16,6 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
-  models: read
 
 concurrency:
   group: gemini-review-${{ github.event.issue.number || inputs.pr || github.ref }}
