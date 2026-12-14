@@ -21,6 +21,7 @@ import type { Broker, OrderSide, OrderType } from "./trading/types.js";
 import { dashboardResponse } from "./dashboard.js";
 import { elliottPageResponse } from "./elliott-page.js";
 import { getStrategyInfo } from "./research/strategy.js";
+import { getLabInfo, runExperiment } from "./analysis-research.js";
 import { optionsPageResponse } from "./options/page.js";
 import { optionsRoute } from "./options/route.js";
 import { runAnalysisOnly, type AnalysisJob } from "./jobs/analysis.js";
@@ -165,6 +166,13 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "GET" && path === "/api/market-forecast") return json(withExecution(await marketForecastRoute(env, url), execution));
     if (request.method === "GET" && path === "/api/research/strategy") {
       return json(withExecution(getStrategyInfo(), execution));
+    }
+    if (request.method === "GET" && path === "/api/research/lab") {
+      return json(withExecution(getLabInfo(), execution));
+    }
+    if (request.method === "POST" && path === "/api/research/experiment") {
+      const body = asRecord(await readJson(request));
+      return json(withExecution(runExperiment(body), execution));
     }
     if (request.method === "GET" && path === "/api/signals/stats") return json(withExecution(await signalStats(env), execution));
     if (request.method === "GET" && path === "/api/signals/recent") {
