@@ -39,6 +39,7 @@ import {
   scan256,
   stressTestRoute,
 } from "./analysis-routes.js";
+import { oauthAuthorizeUrlRoute, oauthCallbackRoute, verifyAuthRoute } from "./auth-oauth.js";
 
 /** 키 없이 보는 GET 경로. 모두 읽기 전용이며 주문·저장을 하지 않는다. */
 export const PUBLIC_READ_PATHS = new Set([
@@ -53,6 +54,7 @@ export const PUBLIC_READ_PATHS = new Set([
   "/api/lens/signals",
   "/api/options",
   "/api/market-forecast",
+  "/api/auth/oauth/url",
 ]);
 
 /** 공개 보기에서는 실거래(live) 줄을 뺀다. */
@@ -70,6 +72,15 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "GET" && path === "/elliott") return elliottPageResponse();
     if (request.method === "GET" && path === "/options") return optionsPageResponse();
     if (request.method === "GET" && path === "/api/options") return json(withExecution(await optionsRoute(url), execution));
+    if (request.method === "GET" && path === "/api/auth/oauth/url") {
+      return json(oauthAuthorizeUrlRoute(url));
+    }
+    if (request.method === "POST" && path === "/api/auth/oauth/callback") {
+      return json(await oauthCallbackRoute(asRecord(await readJson(request))));
+    }
+    if (request.method === "POST" && path === "/api/auth/verify") {
+      return json(await verifyAuthRoute(asRecord(await readJson(request))));
+    }
     if (request.method === "GET" && path === "/health") {
       return json({ ok: true, service: "tis", ...execution });
     }
