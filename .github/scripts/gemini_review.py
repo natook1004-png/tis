@@ -198,11 +198,6 @@ def call_openrouter(prompt):
     return call_openai_compat("https://openrouter.ai/api/v1/chat/completions", key, "meta-llama/llama-3.3-70b-instruct:free", prompt) if key else ""
 
 
-def call_github_models(prompt):
-    key = (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
-    return call_openai_compat("https://models.github.ai/inference/chat/completions", key, "openai/gpt-4o-mini", prompt) if key else ""
-
-
 def call_cloudflare(prompt):
     account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     token = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
@@ -226,8 +221,7 @@ def providers():
         steps.append(("openrouter", call_openrouter))
     if cloudflare_ready():
         steps.append(("cloudflare", call_cloudflare))
-    if (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip():
-        steps.append(("github-models", call_github_models))
+    # GitHub Models 는 2026-07-30 서비스 종료(models.github.ai 는 200 'OK' 만 응답) → 2026-12-14 제거
     # 2026-12-09 사장님: 쓸 때마다 시작 AI 순환 — GitHub 실행 번호마다 한 칸씩, 실패하면 다음
     if steps:
         k = int(os.environ.get("GITHUB_RUN_NUMBER", "0") or 0) % len(steps)

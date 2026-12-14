@@ -8,7 +8,7 @@ g._call_gemini_retry_only = lambda k, m, p, j=False: ("gem", "gemini")
 g._call_free_openai_compat = lambda url, tok, model, p, j=False: "x"
 g._call_free_cf_ai = lambda a, t, p: "cf"
 firsts = [g.call_gemini_retry("k", "m", "p")[1].split(":")[0] for _ in range(6)]
-assert firsts == ["gemini", "groq", "openrouter", "workers-ai", "github-models", "gemini"], firsts
+assert firsts == ["gemini", "groq", "openrouter", "workers-ai", "gemini", "groq"], firsts  # 2026-12-14 GitHub Models 서비스 종료로 제거
 print("tis round robin ok")
 
 # 깨진 JSON(json_mode)이면 다음 AI 로

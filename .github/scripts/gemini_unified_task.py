@@ -391,9 +391,7 @@ def call_gemini_retry(api_key: str, model: str, prompt: str, json_mode: bool = F
     cf_tok = os.environ.get("CLOUDFLARE_AI_TOKEN", "").strip()
     if cf_acct and cf_tok:
         steps.append(("workers-ai", lambda p: (_call_free_cf_ai(cf_acct, cf_tok, p), "workers-ai:gemma-4-26b")))
-    gh_tok = (os.environ.get("GITHUB_MODELS_TOKEN", "") or os.environ.get("GITHUB_TOKEN", "")).strip()
-    if gh_tok:
-        steps.append(("github-models", lambda p: (_call_free_openai_compat("https://models.github.ai/inference/chat/completions", gh_tok, "openai/gpt-4o-mini", p, False), "github-models:gpt-4o-mini")))
+    # GitHub Models 는 2026-07-30 서비스 종료(models.github.ai 는 200 'OK' 만 응답) → 2026-12-14 제거
     if not steps:
         raise RuntimeError("모든 무료 AI 키 없음")
     k = rr_start() % len(steps)

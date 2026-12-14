@@ -142,7 +142,6 @@ export function openAiCompatJudge(name: string, url: string, apiKey: string, mod
 
 export const groqJudge = (key: string, f?: typeof fetch) => openAiCompatJudge("groq", "https://api.groq.com/openai/v1/chat/completions", key, "llama-3.3-70b-versatile", f);
 export const openRouterJudge = (key: string, f?: typeof fetch) => openAiCompatJudge("openrouter", "https://openrouter.ai/api/v1/chat/completions", key, "meta-llama/llama-3.3-70b-instruct:free", f);
-export const githubModelsJudge = (key: string, f?: typeof fetch) => openAiCompatJudge("github-models", "https://models.github.ai/inference/chat/completions", key, "openai/gpt-4o-mini", f);
 
 /** 앞에서부터 차례로 시도(무료 순서) */
 export function chainJudges(judges: AiJudge[]): AiJudge {

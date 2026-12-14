@@ -349,7 +349,7 @@ describe("비교 키 없이 — 하루 AI 한도", () => {
 });
 
 describe("무료 AI 5단계 렌즈 판단 (2026-12-09)", () => {
-  it("Gemini가 막히면 Groq → OpenRouter → GitHub Models 순서로 넘어가고 키는 헤더로만 보낸다", async () => {
+  it("Gemini가 막히면 Groq → OpenRouter 순서로 넘어가고 키는 헤더로만 보낸다", async () => {
     const { makeLensJudge } = await import("../src/lens/route.js");
     const calls: string[] = [];
     const fake = (async (url: string, init: RequestInit) => {
@@ -363,7 +363,7 @@ describe("무료 AI 5단계 렌즈 판단 (2026-12-09)", () => {
       }
       return new Response("x", { status: 500 });
     }) as unknown as typeof fetch;
-    const judge = makeLensJudge({ GEMINI_API_KEY: "g", GROQ_API_KEY: "q", OPENROUTER_API_KEY: "or-k", GITHUB_MODELS_TOKEN: "gh" }, fake)!;
+    const judge = makeLensJudge({ GEMINI_API_KEY: "g", GROQ_API_KEY: "q", OPENROUTER_API_KEY: "or-k" }, fake)!;
     const d = await judge({});
     expect(d?.decision).toBe("WAIT");
     expect(d?.model).toContain("openrouter");
@@ -376,7 +376,7 @@ describe("무료 AI 5단계 렌즈 판단 (2026-12-09)", () => {
 });
 
 describe("무료 AI 순환 (2026-12-09)", () => {
-  it("쓸 때마다 시작 AI 가 Gemini → Groq → OpenRouter → GitHub Models 로 한 칸씩", async () => {
+  it("쓸 때마다 시작 AI 가 Gemini → Groq → OpenRouter 로 한 칸씩(GitHub Models 는 서비스 종료로 제거)", async () => {
     const { makeLensJudge } = await import("../src/lens/route.js");
     const store = new Map<string, string>();
     const kv = { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => { store.set(k, v); } };
@@ -388,8 +388,8 @@ describe("무료 AI 순환 (2026-12-09)", () => {
       if (name === "gemini") return Response.json({ candidates: [{ content: { parts: [{ text: '{"decision":"WAIT","confidence":40}' }] } }] });
       return Response.json({ choices: [{ message: { content: '{"decision":"WAIT","confidence":40}' } }] });
     }) as unknown as typeof fetch;
-    const judge = makeLensJudge({ GEMINI_API_KEY: "g", GROQ_API_KEY: "q", OPENROUTER_API_KEY: "o", GITHUB_MODELS_TOKEN: "h" }, fake, kv)!;
+    const judge = makeLensJudge({ GEMINI_API_KEY: "g", GROQ_API_KEY: "q", OPENROUTER_API_KEY: "o" }, fake, kv)!;
     for (let i = 0; i < 5; i++) await judge({});
-    expect(first).toEqual(["gemini", "groq", "openrouter", "github", "gemini"]);
+    expect(first).toEqual(["gemini", "groq", "openrouter", "gemini", "groq"]);
   });
 });
