@@ -27,6 +27,7 @@ import { runAnalysisOnly, type AnalysisJob } from "./jobs/analysis.js";
 import { listJournal, journalView, parseMarks, recordJournalEntrySafely, updateJournalNote } from "./journal/store.js";
 import { journalStats } from "./journal/pnl.js";
 import { listSignals, signalStats } from "./signals/book.js";
+import { journalPerformanceRoute } from "./analysis-journal-performance.js";
 import { latestCompares, lensBacktest, lensCompare, lensScan, listLensSignals } from "./lens/route.js";
 import { lensPageResponse } from "./lens/page.js";
 import { marketForecastRoute } from "./analysis-forecast-route.js";
@@ -47,6 +48,7 @@ export const PUBLIC_READ_PATHS = new Set([
   "/api/signals/recent",
   "/api/journal",
   "/api/journal/stats",
+  "/api/journal/performance",
   "/api/paper/trades",
   "/api/paper/stats",
   "/api/paper/daily",
@@ -175,6 +177,9 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "GET" && path === "/api/journal/stats") {
       const rows = publicRows(journalView(await listJournal(env, 500), parseMarks(url.searchParams.get("marks"))), publicView);
       return json(withExecution(journalStats(rows), execution));
+    }
+    if (request.method === "GET" && path === "/api/journal/performance") {
+      return json(withExecution(await journalPerformanceRoute(env, url, publicView), execution));
     }
     if (request.method === "GET" && path === "/api/paper/daily") {
       // 매일 모의투자 기록(가짜 돈, 읽기 전용). 읽기 키 필요(매매 일지와 같음).

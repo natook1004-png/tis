@@ -164,6 +164,7 @@ export async function stressTestRoute(body: Record<string, unknown>) {
 }
 
 export { journalAutoRoute } from "./analysis-journal.js";
+export { journalPerformanceRoute, calculateJournalPerformance } from "./analysis-journal-performance.js";
 
 function emptyLegacy() {
   return {
