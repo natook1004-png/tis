@@ -30,6 +30,7 @@ import { listSignals, signalStats } from "./signals/book.js";
 import { latestCompares, lensBacktest, lensCompare, lensScan, listLensSignals } from "./lens/route.js";
 import { lensPageResponse } from "./lens/page.js";
 import { marketForecastRoute } from "./analysis-forecast-route.js";
+import { portfolioHealthRoute } from "./analysis-portfolio-health.js";
 import {
   divergenceRoute,
   elliottRoute,
@@ -53,6 +54,7 @@ export const PUBLIC_READ_PATHS = new Set([
   "/api/lens/signals",
   "/api/options",
   "/api/market-forecast",
+  "/api/portfolio/health",
 ]);
 
 /** 공개 보기에서는 실거래(live) 줄을 뺀다. */
@@ -125,6 +127,12 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     }
     if (request.method === "POST" && path === "/api/tis5/portfolio/stress-test") {
       return json(withExecution(await stressTestRoute(asRecord(await readJson(request))), execution));
+    }
+    if (request.method === "GET" && path === "/api/portfolio/health") {
+      return json(withExecution(await portfolioHealthRoute({}), execution));
+    }
+    if (request.method === "POST" && path === "/api/tis5/portfolio/health") {
+      return json(withExecution(await portfolioHealthRoute(asRecord(await readJson(request))), execution));
     }
     if (request.method === "POST" && path === "/api/scan/256") return json(withExecution(await scan256(env, asRecord(await readJson(request))), execution));
     if (request.method === "POST" && path === "/api/scan/256/backtest") {
