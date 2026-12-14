@@ -20,6 +20,7 @@ import { setKillSwitch, submitOrder, type OrderRequest } from "./trading/service
 import type { Broker, OrderSide, OrderType } from "./trading/types.js";
 import { dashboardResponse } from "./dashboard.js";
 import { elliottPageResponse } from "./elliott-page.js";
+import { createAlert, listAlerts } from "./alerts.js";
 import { optionsPageResponse } from "./options/page.js";
 import { optionsRoute } from "./options/route.js";
 import { runAnalysisOnly, type AnalysisJob } from "./jobs/analysis.js";
@@ -113,6 +114,15 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
       }, execution));
     }
     if (request.method === "GET" && path === "/api/summary") return json(await readSummary(env, url, execution));
+    // Alert endpoints (read‑only key optional)
+    if (request.method === "POST" && path === "/api/alerts/create") {
+      // No auth required for demo; real implementation would require read key
+      return await createAlert(env, await readJson(request));
+    }
+    if (request.method === "GET" && path.startsWith("/api/alerts/list")) {
+      const userId = url.searchParams.get("userId") ?? "anonymous";
+      return await listAlerts(env, userId);
+    }
     if (request.method === "POST" && path === "/api/tis5/evaluate") return json(withExecution(await evaluate(env, asRecord(await readJson(request))), execution));
     if (request.method === "POST" && path === "/api/tis5/portfolio/exposure") {
       const body = asRecord(await readJson(request));
