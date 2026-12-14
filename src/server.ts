@@ -37,6 +37,7 @@ import {
   scan256,
   stressTestRoute,
 } from "./analysis-routes.js";
+import { selectiveIndicatorsRoute } from "./analysis-selective-routes.js";
 
 /** 키 없이 보는 GET 경로. 모두 읽기 전용이며 주문·저장을 하지 않는다. */
 export const PUBLIC_READ_PATHS = new Set([
@@ -156,6 +157,9 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     }
     if (request.method === "POST" && path === "/api/analysis/leveraged-divergence") {
       return json(withExecution(await divergenceRoute(env, asRecord(await readJson(request))), execution));
+    }
+    if (request.method === "POST" && path === "/api/analysis/selective-indicators") {
+      return json(withExecution(await selectiveIndicatorsRoute(asRecord(await readJson(request))), execution));
     }
     if (request.method === "POST" && path === "/api/analysis/run") return await analysisRunResponse(env, execution, deps);
     if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
