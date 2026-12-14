@@ -30,6 +30,7 @@ import { listSignals, signalStats } from "./signals/book.js";
 import { latestCompares, lensBacktest, lensCompare, lensScan, listLensSignals } from "./lens/route.js";
 import { lensPageResponse } from "./lens/page.js";
 import { marketForecastRoute } from "./analysis-forecast-route.js";
+import { deltaReportRoute } from "./analysis-delta-route.js";
 import {
   divergenceRoute,
   elliottRoute,
@@ -163,6 +164,9 @@ export async function handleRequest(request: Request, rawEnv: Env, deps: { broke
     if (request.method === "POST" && path === "/api/analysis/run") return await analysisRunResponse(env, execution, deps);
     if (request.method === "GET" && path === "/api/macro") return json(withExecution(await macroRoute(env), execution));
     if (request.method === "GET" && path === "/api/market-forecast") return json(withExecution(await marketForecastRoute(env, url), execution));
+    if (request.method === "POST" && (path === "/api/analysis/delta-report" || path === "/api/portfolio/delta")) {
+      return json(withExecution(await deltaReportRoute(env, asRecord(await readJson(request))), execution));
+    }
     if (request.method === "GET" && path === "/api/research/strategy") {
       return json(withExecution(getStrategyInfo(), execution));
     }
