@@ -100,6 +100,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Guard self-test
         run: python3 test/gemini_pr_apply.test.py
 
@@ -117,4 +126,5 @@ jobs:
           REPO_FULL_NAME: ${{ github.repository }}
           DISPATCH_COMMAND: ${{ inputs.command }}
           DISPATCH_ISSUE_NUMBER: ${{ inputs.issue_number }}
+          VERIFY_CMD: "npm run typecheck && npm test"
         run: python3 .github/scripts/gemini_unified_task.py
