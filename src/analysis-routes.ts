@@ -5,7 +5,7 @@ import { analyzeElliott } from "./analysis/elliott.js";
 import { calculateLegacyTisScore } from "./analysis/legacy-score.js";
 import { scan256Reversal } from "./analysis/reversal.js";
 import { indicatorsFromBars, scoreSurge, screenConditions } from "./analysis/surge.js";
-import { computeSelectedIndicators } from "./analysis/selective.js";
+import { selectIndicators } from "./analysis/selective.js";
 import type { RuntimeEnv } from "./env.js";
 import { readMacroCache, refreshMacroCache } from "./macro/panel.js";
 import { loadDailyBars } from "./market/router.js";
@@ -28,7 +28,8 @@ export async function evaluate(env: RuntimeEnv, body: Record<string, unknown>) {
   const legacy = calculateLegacyTisScore(body);
   const alpha = calculateAlphaEntry({ ...body, bars: normalized.bars });
   const reversal = scan256Reversal({ ...body, bars: normalized.bars });
-  const indicators = computeSelectedIndicators(normalized.bars, Array.isArray(body.selectedIndicators) ? body.selectedIndicators.map(String) : []);
+  const indicators = indicatorsFromBars(normalized.bars);
+  const selectedIndicators = selectIndicators(indicators, Array.isArray(body.selectedIndicators) ? body.selectedIndicators.map(String) : []);
   const surge = scoreSurge({
     ret1: indicators.ret1,
     ret5: indicators.ret5,
@@ -60,7 +61,7 @@ export async function evaluate(env: RuntimeEnv, body: Record<string, unknown>) {
   if (symbol) await env.TIS_CACHE.put(`summary:${symbol}`, JSON.stringify(summary));
   const why = cardsFromEvaluation({ ticker: symbol, bars: normalized.bars, legacy, reversal });
   const recorded = await recordSignals(env, why);
-  return { symbol, legacy, alpha, reversal256: reversal, surge, screen: screenConditions(indicators), leveragedDivergence: divergence, why, recordedSignalIds: recorded.map((item) => item.id), summary, orderPlaced: false as const };
+  return { symbol, legacy, alpha, reversal256: reversal, surge, indicators: selectedIndicators, screen: screenConditions(indicators), leveragedDivergence: divergence, why, recordedSignalIds: recorded.map((item) => item.id), summary, orderPlaced: false as const };
 }
 
 export async function divergenceRoute(env: RuntimeEnv, body: Record<string, unknown>) {
