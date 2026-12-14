@@ -5,3 +5,4 @@
 {"date":"2026-11-23","tag":"Gemini","if":"Gemini 모델 이름을 코드에 적을 때","then":"버전 고정 이름(gemini-2.5-flash 등)은 폐기되면 404가 난다. gemini-flash-latest 같은 별칭을 기본으로 쓰고 변수로 바꿀 수 있게 한다","src":"gemini-unified 수정 2026-11-23"}
 {"date":"2026-11-26","tag":"보안","if":"tis PR이 src/trading·wrangler·위험 한도·키·스위치를 건드릴 때","then":"Owner gate 검사가 실패하면 Merge하지 않는다. owner-approved 라벨은 소유자만 단다(AI도 같은 계정이라 기계 구분 불가, 규칙으로 지킴)","src":"tis owner-gate"}
 {"date":"2026-12-08","tag":"시세분류","if":"주식 섹터/산업군 분류 API를 연동할 때","then":"조회 결과를 TTL 기반 캐시로 보관하고 실패 시 null로 fallback하여 반복 호출을 방지한다","src":"PR #68"}
+{"date":"2026-12-11","tag":"다중AI","if":"다중 AI 모델 시각 비교 분석을 제공할 때","then":"모델별 특화 관점(추세, 리스크, 단기수급)을 독립 계산하고 합의도(Consensus)와 일치율을 함께 도출한다","src":"PR #175"}
