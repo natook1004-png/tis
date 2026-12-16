@@ -37,6 +37,8 @@ export const OPTIONS_PAGE_HTML = `<!doctype html>
     }
     h1 { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; }
     .badge { font-size: 0.75rem; background: var(--accent); padding: 0.2rem 0.5rem; border-radius: 4px; color: #fff; }
+    .synthetic-badge { background: #b45309; }
+    .synthetic-banner { margin: 0 0 1rem; padding: 0.6rem 0.8rem; border: 1px solid #b45309; border-radius: 6px; background: rgba(180, 83, 9, 0.12); color: var(--text); font-size: 0.85rem; line-height: 1.5; }
     .controls {
       display: flex;
       gap: 0.5rem;
@@ -110,7 +112,7 @@ export const OPTIONS_PAGE_HTML = `<!doctype html>
   <div class="container">
     <header>
       <div>
-        <h1>TIS 통합 옵션 데이터 시각화 <span class="badge">LIVE</span></h1>
+        <h1>TIS 통합 옵션 데이터 시각화 <span class="badge synthetic-badge">합성 데이터</span></h1>
         <p style="font-size:0.85rem;color:var(--text-muted);margin-top:0.2rem;">
           미결제약정(OI) 분포, 거래량 및 Max Pain 분석 (OptionScope Reference)
         </p>
@@ -122,6 +124,9 @@ export const OPTIONS_PAGE_HTML = `<!doctype html>
         <button id="loadBtn" onclick="fetchData()">분석 조회</button>
       </div>
     </header>
+    <div id="syntheticBanner" class="synthetic-banner" role="note">
+      합성 데이터입니다. 실제 옵션 시세·미결제약정이 아니라 입력한 주가와 변동성으로 만든 예시라 Max Pain·PCR·감성은 실제 시장 신호가 아닙니다.
+    </div>
 
     <div class="grid-cards">
       <div class="card">
@@ -193,6 +198,9 @@ export const OPTIONS_PAGE_HTML = `<!doctype html>
         var res = await fetch(url);
         var json = await res.json();
         if (json.ok && json.data) {
+          var banner = document.getElementById('syntheticBanner');
+          if (banner && json.notice) banner.textContent = json.notice;
+          if (banner) banner.style.display = json.synthetic === false ? 'none' : '';
           render(json.data);
         }
       } catch (err) {
