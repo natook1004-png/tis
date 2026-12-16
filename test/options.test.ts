@@ -5,7 +5,8 @@ import {
   generateSyntheticOptionChain,
   type StrikeRow,
 } from "../src/analysis/options.js";
-import { optionsRoute } from "../src/options/route.js";
+import { optionsRoute, OPTIONS_SYNTHETIC_NOTICE } from "../src/options/route.js";
+import { optionsPageResponse } from "../src/options/page.js";
 
 describe("옵션 데이터 분석 및 Max Pain 계산", () => {
   it("행사가 목록에서 총 페인이 최소인 Max Pain 행사가를 올바르게 산출한다", () => {
@@ -46,5 +47,20 @@ describe("옵션 데이터 분석 및 Max Pain 계산", () => {
     expect(outcome.data.underlyingPrice).toBe(140);
     expect(outcome.data.strikes.length).toBeGreaterThan(0);
     expect(outcome.orderPlaced).toBe(false);
+  });
+
+  it("옵션 응답은 합성 데이터임을 표시한다(실제 시세로 오해 방지)", async () => {
+    const outcome = await optionsRoute(new URL("http://localhost/api/options?symbol=SPY"));
+    expect(outcome.dataKind).toBe("synthetic");
+    expect(outcome.synthetic).toBe(true);
+    expect(outcome.notice).toBe(OPTIONS_SYNTHETIC_NOTICE);
+    expect(outcome.notice).toContain("합성 데이터");
+  });
+
+  it("옵션 화면은 LIVE 대신 합성 데이터 표시와 안내 띠를 보여 준다", async () => {
+    const html = await optionsPageResponse().text();
+    expect(html).not.toContain(">LIVE<");
+    expect(html).toContain("합성 데이터");
+    expect(html).toContain('id="syntheticBanner"');
   });
 });
